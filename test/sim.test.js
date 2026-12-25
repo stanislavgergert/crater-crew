@@ -24,6 +24,7 @@ const hood = (map, car = 'falkner', weapon = 'pistol') => {
   run(g, 150);
   return g;
 };
+const CORE_EVENTS = ['phase', 'fire', 'bounce', 'pop', 'mine', 'death', 'boom', 'break'];
 const speedOf = o => Math.hypot(o.vx, o.vy);
 const count = (events, type) => events.filter(e => e.type === type).length;
 const shoot = aim => [{ mx: 0, my: 0, aim, fire: true, mine: false }];
@@ -181,8 +182,8 @@ test('snapshot has only the contract fields', () => {
   const g = play(level('1', '', '', '2'));
   run(g, 1, [{ aim: 1.23456, fire: true, mine: true }]);
   const s = snapshot(g);
-  assert.deepEqual(Object.keys(s).sort(), ['arenaName', 'events', 'grid', 'mines', 'mode', 'phase', 'phaseT', 'round', 'scores', 'shells', 'tanks', 'tick', 'winner']);
-  assert.deepEqual(Object.keys(s.tanks[0]), ['id', 'kind', 'x', 'y', 'body', 'aim', 'alive', 'car', 'weapon']);
+  assert.deepEqual(Object.keys(s).sort(), ['arenaName', 'drops', 'events', 'grid', 'impacts', 'mines', 'mode', 'phase', 'phaseT', 'round', 'scores', 'shells', 'tanks', 'tick', 'winner']);
+  assert.deepEqual(Object.keys(s.tanks[0]), ['id', 'kind', 'x', 'y', 'body', 'aim', 'alive', 'car', 'weapon', 'power', 'stun']);
   assert.deepEqual(Object.keys(s.shells[0]), ['id', 'x', 'y', 'vx', 'vy', 'owner']);
   assert.deepEqual(Object.keys(s.mines[0]), ['id', 'x', 'y', 'vx', 'vy', 'fuse', 'owner']);
   assert.deepEqual([s.mode, s.tanks[0].car, s.tanks[0].weapon, s.mines[0].vx, s.events[0].weapon], ['moon', null, null, 0, null]);
@@ -232,7 +233,7 @@ test('long random soak: no NaN, nothing inside walls or pits, and repeatable', (
       }
     }
     assert.ok(matches > 0);
-    assert.equal(seen.size, 8, [...seen].join());
+    assert.ok(CORE_EVENTS.every(type => seen.has(type)), [...seen].join());
     return snapshot(g);
   };
   assert.deepEqual(soak(7), soak(7));
@@ -482,6 +483,6 @@ test('hood: soak over every car and weapon pair', () => {
     return snapshot(g);
   };
   pairs.forEach((pair, i) => soak(pair, pairs[(i * 5 + 7) % pairs.length], i + 1));
-  assert.equal(seen.size, 8, [...seen].join());
+  assert.ok(CORE_EVENTS.every(type => seen.has(type)), [...seen].join());
   assert.deepEqual(soak(pairs[1], pairs[8], 3), soak(pairs[1], pairs[8], 3));
 });

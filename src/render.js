@@ -1,9 +1,10 @@
 // Canvas drawing for Crater Crew. World units are tiles; the ground plane is not distorted.
-import { W, H, BLAST_R, WIN_SCORE } from './sim.js';
+import { W, H, BLAST_R, POWERS, WIN_SCORE, clampTarget, strikePoints } from './sim.js';
 import {
   HOOD_SKIN, buildHood, drawGrenade, drawHoodCar, drawSkids, drawTracer, drawWreck,
 } from './render-hood.js';
 import { FIELD_SKIN, buildField } from './render-field.js';
+import { POWER_COLORS, drawDrop, drawNuke, drawPlane, drawStun, drawTarget } from './render-powers.js';
 import { drawFieldMine, drawFieldShell, drawFieldTank, drawFieldWreck, drawTreads } from './tanks.js';
 
 const WALL_H = 0.24; // visible height of walls and crates, in tiles; more would hide a tank parked behind one
@@ -112,7 +113,8 @@ export function createRenderer(canvas) {
       burst('spark', 5, x, y, 3.5, 0.25, 0.05, '#ffe2a0');
       burst('smoke', 4, x, y, 1, 0.4, 0.12, skin.puff);
     } else if (e.type === 'boom') {
-      explode(x, y, BLAST_R, '#ffb347', 1);
+      const radius = e.radius ?? BLAST_R;
+      explode(x, y, radius, '#ffb347', Math.min(1, radius / BLAST_R));
     } else if (e.type === 'death') {
       const color = COLORS[e.kind]?.base ?? '#ffb347';
       explode(x, y, 1.1, color, 0.7);
@@ -120,18 +122,30 @@ export function createRenderer(canvas) {
     } else if (e.type === 'break') {
       burst('chunk', 9, x, y, 4, 0.7, 0.16, skin.debris);
       burst('smoke', 5, x, y, 1.2, 0.6, 0.2, skin.dust);
+    } else if (e.type === 'emp') {
+      flash(x, y, 0.2, e.radius, '#d8f8ff');
+      add('ring', x, y, 0.6, e.radius, POWER_COLORS.emp);
+      burst('spark', 40, x, y, e.radius * 4, 0.6, 0.07, POWER_COLORS.emp);
+    } else if (e.type === 'strike' && (e.power === 'airstrike' || e.power === 'gunship')) {
+      // The shadow is above the target when the first bomb lands.
+      const speed = e.power === 'airstrike' ? 22 : 13, dx = Math.cos(e.angle) * speed, dy = Math.sin(e.angle) * speed;
+      add('plane', x - dx * POWERS[e.power].delay, y - dy * POWERS[e.power].delay, 3.2, e.power === 'gunship' ? 2 : 1, '', dx, dy);
+    } else if (e.type === 'drop' || e.type === 'pickup') {
+      add('ring', x, y, 0.5, 1, '#ffffff');
+      burst('spark', 10, x, y, 3, 0.4, 0.05, POWER_COLORS[e.power] ?? '#ffffff');
     } else if (e.type === 'mine' && !hood) {
       add('ring', x, y, 0.35, 0.5, '#d5def5');
     }
   }
 
   function explode(x, y, radius, color, shakeBy) {
+    const share = Math.min(1, radius / 1.1); // a gunship line is many small blasts, so each gets fewer particles
     flash(x, y, 0.16, radius * 1.1, '#fff3cf');
     add('ring', x, y, 0.4, radius, color);
-    burst('smoke', 10, x, y, radius * 1.8, 0.9, radius * 0.24, skin.smoke);
-    burst('smoke', 12, x, y, radius * 2, 0.45, radius * 0.2, '#ff8a2e');
-    burst('smoke', 6, x, y, radius, 0.3, radius * 0.2, '#ffe59a');
-    burst('spark', 12, x, y, radius * 5, 0.45, 0.06, '#ffd27a');
+    burst('smoke', 10 * share, x, y, radius * 1.8, 0.9, radius * 0.24, skin.smoke);
+    burst('smoke', 12 * share, x, y, radius * 2, 0.45, radius * 0.2, '#ff8a2e');
+    burst('smoke', 6 * share, x, y, radius, 0.3, radius * 0.2, '#ffe59a');
+    burst('spark', 12 * share, x, y, radius * 5, 0.45, 0.06, '#ffd27a');
     if (!reduced.matches) shake = Math.min(1, shake + shakeBy);
   }
 
@@ -143,6 +157,7 @@ export function createRenderer(canvas) {
       p.life -= dt;
       p.x += p.vx * dt;
       p.y += p.vy * dt;
+      if (p.type === 'plane') continue;
       p.vx *= drag;
       p.vy *= drag;
     }
@@ -200,6 +215,8 @@ export function createRenderer(canvas) {
         ctx.beginPath();
         ctx.arc(p.x, p.y, p.size * (1 - t * t * 0.85), 0, TAU);
         ctx.stroke();
+      } else if (p.type === 'plane') {
+        drawPlane(ctx, p.x, p.y, Math.atan2(p.vy, p.vx), p.size > 1);
       } else if (p.type === 'flash') {
         ctx.globalAlpha = t * 0.45;
         dot(p.x, p.y, p.size);
@@ -309,6 +326,14 @@ export function createRenderer(canvas) {
     text(`Round ${round + 1}  ·  ${arenaName}`, W / 2, y, 0.56, '#ffffff', 'center', 9);
   }
 
+  function drawHeldPower(tank, mouse) {
+    const { radius, name } = POWERS[tank.power];
+    if (Number.isFinite(mouse?.x) && Number.isFinite(mouse?.y)) {
+      for (const p of strikePoints(tank.power, tank.aim, clampTarget(mouse))) drawTarget(ctx, { ...p, radius }, POWER_COLORS[tank.power], 0);
+    }
+    text(`SPACE  ·  ${name}`, W / 2, H + 0.62, 0.6, POWER_COLORS[tank.power], 'center', 12);
+  }
+
   function drawBanner({ phase, phaseT = 1, round = 0, arenaName = '', scores = [], winner }, me) {
     const mine = scores[me] ?? 0, theirs = scores[1 - me] ?? 0;
     const won = winner === me;
@@ -348,7 +373,7 @@ export function createRenderer(canvas) {
   // ---------- frame ----------
 
   function draw(view, dt) {
-    const { grid = [], tanks = [], shells = [], mines = [], events = [], phase = '', round = 0 } = view;
+    const { grid = [], tanks = [], shells = [], mines = [], drops = [], impacts = [], events = [], phase = '', phaseT = 0, round = 0 } = view;
     resize();
     hood = view.mode === 'hood';
     skin = hood ? HOOD_SKIN : FIELD_SKIN;
@@ -370,6 +395,9 @@ export function createRenderer(canvas) {
     for (const e of events) handleEvent(e, tanks);
     update(Math.min(dt || 0, 0.1), alive, shells, mines);
 
+    // Winning the match in Iron Meadow ends in one blast, starting at the loser's tank.
+    const nuked = !hood && phase === 'matchover' && tanks[1 - view.winner];
+    if (nuked && !reduced.matches) shake = Math.max(shake, 1 - phaseT / 3);
     const jolt = () => Math.round(rand(-1, 1) * shake * shake * 0.14 * s);
     const sx = ox + jolt(), sy = oy + jolt();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -408,7 +436,13 @@ export function createRenderer(canvas) {
     }
     // Grenades start inside the thrower's car and pass through cars, so they go on top.
     if (hood) for (const m of mines) drawGrenade(ctx, m, motion.get(m.id), isLit(m), ownerColor(m, tanks));
+    for (const d of drops) drawDrop(ctx, d, reduced.matches ? 0 : time);
+    for (const t of alive) if (t.stun > 0) drawStun(ctx, t, reduced.matches ? 0 : time);
+    if (phase === 'play') {
+      for (const i of impacts) drawTarget(ctx, i, POWER_COLORS[i.power], Math.max(0, Math.min(1, 1 - i.fuse / POWERS[i.power].delay)));
+    }
     drawParticles();
+    if (nuked) drawNuke(ctx, phaseT, nuked, reduced.matches);
 
     ctx.setTransform(s, 0, 0, s, ox, oy); // the overlay does not shake
     const me = view.me === 1 ? 1 : 0;
@@ -416,6 +450,7 @@ export function createRenderer(canvas) {
     drawHud(view, me);
     drawBanner(view, me);
     if (own && phase === 'intro') drawMarker(own);
+    if (own?.power && phase === 'play') drawHeldPower(own, view.mouse);
     drawAim(phase === 'intro' || phase === 'play' ? own : null, view.mouse);
   }
 

@@ -1,8 +1,9 @@
 // Two browsers, one PeerJS data channel. Everything that arrives is untrusted and is checked here.
 // Handshake: the host sends { version }, the guest sends { pick }, then snapshots and inputs flow.
 import { CARS, WEAPONS, cleanPick } from './loadout.js';
+import { POWERS } from './sim.js';
 
-const VERSION = 3; // raise it whenever the messages change
+const VERSION = 4; // raise it whenever the messages change
 const PREFIX = 'crater-crew-duel-';
 const ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // no I, L, O, 0, 1
 const CODE_LENGTH = 6;
@@ -36,14 +37,16 @@ export function parsePick(d) {
 }
 
 export function parseInput(d) {
-  if (!finite(d, ['mx', 'my', 'aim']) || typeof d.fire !== 'boolean' || typeof d.mine !== 'boolean') return null;
+  if (!finite(d, ['mx', 'my', 'aim', 'tx', 'ty'])) return null;
+  if (['fire', 'mine', 'use'].some((key) => typeof d[key] !== 'boolean')) return null;
   const unit = (n) => Math.max(-1, Math.min(1, n));
-  return { mx: unit(d.mx), my: unit(d.my), aim: d.aim, fire: d.fire, mine: d.mine };
+  return { mx: unit(d.mx), my: unit(d.my), aim: d.aim, tx: d.tx, ty: d.ty, fire: d.fire, mine: d.mine, use: d.use };
 }
 
 export function parseSnapshot(d) {
   const hood = d?.mode === 'hood';
   const hasPick = (t) => (hood ? isKey(CARS, t.car) && isKey(WEAPONS, t.weapon) : t.car === null && t.weapon === null);
+  const isRadius = (r) => Number.isFinite(r) && r > 0 && r < 10;
   const ok = finite(d, ['tick', 'phaseT', 'round'])
     && (hood || d.mode === 'moon')
     && ['intro', 'play', 'roundover', 'matchover'].includes(d.phase)
@@ -51,12 +54,16 @@ export function parseSnapshot(d) {
     && [0, 1, -1, null].includes(d.winner)
     && listOf(d.scores, Number.isFinite) && d.scores.length === 2
     && listOf(d.grid, (row) => typeof row === 'string' && /^[.#xo]{22}$/.test(row)) && d.grid.length === 15
-    && listOf(d.tanks, (t) => finite(t, ['x', 'y', 'body', 'aim']) && typeof t.alive === 'boolean' && hasPick(t))
+    && listOf(d.tanks, (t) => finite(t, ['x', 'y', 'body', 'aim', 'stun']) && typeof t.alive === 'boolean' && hasPick(t)
+      && (t.power === null || isKey(POWERS, t.power)))
     && d.tanks.length === 2 && d.tanks[0].kind === 'p1' && d.tanks[1].kind === 'p2'
     && listOf(d.shells, (s) => finite(s, ['x', 'y', 'vx', 'vy']))
     && listOf(d.mines, (m) => finite(m, ['x', 'y', 'vx', 'vy', 'fuse']))
+    && listOf(d.drops, (p) => finite(p, ['x', 'y']) && isKey(POWERS, p.power))
+    && listOf(d.impacts, (i) => finite(i, ['x', 'y', 'fuse']) && isRadius(i.radius) && isKey(POWERS, i.power))
     && listOf(d.events, (e) => finite(e, ['x', 'y']) && typeof e.type === 'string'
-      && (e.weapon == null || isKey(WEAPONS, e.weapon)));
+      && (e.weapon == null || isKey(WEAPONS, e.weapon)) && (e.power == null || isKey(POWERS, e.power))
+      && (e.radius == null || isRadius(e.radius)) && (e.type !== 'strike' || Number.isFinite(e.angle)));
   return ok ? d : null;
 }
 

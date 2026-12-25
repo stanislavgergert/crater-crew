@@ -50,12 +50,16 @@ function updateAim() {
 function takeInput() {
   const on = (...codes) => Number(codes.some((code) => held.has(code)));
   updateAim();
+  const target = renderer.toWorld(mouse.x, mouse.y);
   return {
     mx: on('KeyD', 'ArrowRight') - on('KeyA', 'ArrowLeft'),
     my: on('KeyS', 'ArrowDown') - on('KeyW', 'ArrowUp'),
     aim,
+    tx: target.x,
+    ty: target.y,
     fire: take(presses, 'fire'),
     mine: take(presses, 'mine'),
+    use: take(presses, 'use'),
   };
 }
 
@@ -74,7 +78,8 @@ function newGame() {
 function tickHost() {
   // Clicks bunched up by lag wait out the end of a reload. Earlier ones are dropped, or spamming would queue up shots.
   if (game.tanks[1].reload > 0.25) remote.fire = 0;
-  const guestInput = { ...remote, fire: game.tanks[1].reload <= 0 && take(remote, 'fire'), mine: take(remote, 'mine') };
+  const fire = game.tanks[1].reload <= 0 && take(remote, 'fire');
+  const guestInput = { ...remote, fire, mine: take(remote, 'mine'), use: take(remote, 'use') };
   step(game, [takeInput(), guestInput]);
   prev = cur;
   cur = snapshot(game);
@@ -85,7 +90,7 @@ function tickHost() {
 
 function receiveInput(input) {
   const queue = (key) => Math.min(remote[key] + Number(input[key]), MAX_QUEUED_PRESSES);
-  remote = { ...input, fire: queue('fire'), mine: queue('mine') };
+  remote = { ...input, fire: queue('fire'), mine: queue('mine'), use: queue('use') };
 }
 
 // Guest playback
@@ -278,8 +283,8 @@ function play(newRole) {
   outbox = [];
   snaps = [];
   unsent = acc = aim = 0;
-  presses = { fire: 0, mine: 0 };
-  remote = { mx: 0, my: 0, aim: Math.PI, fire: 0, mine: 0 };
+  presses = { fire: 0, mine: 0, use: 0 };
+  remote = { mx: 0, my: 0, aim: Math.PI, fire: 0, mine: 0, use: 0 };
   held.clear();
   if (role === 'host') newGame();
   $('start').hidden = true;
@@ -384,7 +389,7 @@ addEventListener('keydown', (e) => {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     e.preventDefault();
     held.add(e.code);
-    if (e.code === 'Space' && !e.repeat) presses.mine++;
+    if (e.code === 'Space' && !e.repeat) presses.use++; // a held power-up, or else a mine
   }
 });
 addEventListener('keyup', (e) => held.delete(e.code));

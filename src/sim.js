@@ -12,6 +12,14 @@ const EXPLOSIVES = {
   hood: { speed: 7, fuse: 1.6, proximity: false },
 };
 const TURN = 9, MAX_MINES = 2, ARM_TIME = 1, TRIGGER_R = 1, MINE_R = 0.25, GRENADE_DRAG = 1.2;
+// Power-ups, the same in both modes. radius: tiles. delay: warning before the first hit. gap: seconds between hits.
+export const POWERS = {
+  airstrike: { name: 'Airstrike', radius: 1.3, delay: 1, gap: 0.15 },
+  gunship: { name: 'Gunship', radius: 0.6, delay: 1, gap: 0.04 },
+  artillery: { name: 'Artillery', radius: 2.7, delay: 1.2, gap: 0 },
+  emp: { name: 'EMP', radius: 2.7, delay: 0.8, gap: 0 },
+};
+const FIRST_DROP = 5, DROP_MIN = 8, DROP_MAX = 12, MAX_DROPS = 2, PICKUP_R = 0.75, STUN = 2;
 const PHASE_TIME = 2.5, DRAW_WINDOW = 1;
 // Steps per tick: two rifle bullets meeting head-on close 0.1 per step, half the 0.2 they collide at.
 const MUZZLE = 0.55, SHELL_STEPS = 4, EPS = 1e-6;
@@ -177,14 +185,18 @@ function layMine(state, t) {
 
 function explode(state, mine) {
   mine.dead = true;
-  emit(state, 'boom', mine.x, mine.y);
+  blast(state, mine, BLAST_R);
+}
+
+function blast(state, at, radius) {
+  emit(state, 'boom', at.x, at.y, { radius });
   state.grid = state.grid.map((row, y) => row.replace(/x/g, (c, x) => {
-    if (!near(mine, { x: x + 0.5, y: y + 0.5 }, BLAST_R)) return c;
+    if (!near(at, { x: x + 0.5, y: y + 0.5 }, radius)) return c;
     emit(state, 'break', x + 0.5, y + 0.5);
     return '.';
   }));
-  for (const t of state.tanks) if (t.alive && near(mine, t, BLAST_R)) kill(state, t);
-  for (const m of state.mines) if (!m.dead && near(mine, m, BLAST_R)) explode(state, m);
+  for (const t of state.tanks) if (t.alive && near(at, t, radius)) kill(state, t);
+  for (const m of state.mines) if (!m.dead && near(at, m, radius)) explode(state, m);
 }
 
 function updateMines(state) {
@@ -204,6 +216,75 @@ function updateMines(state) {
   state.mines = state.mines.filter(m => !m.dead);
 }
 
+// ---- power-ups ----
+
+const inside = (v, max) => Math.max(0, Math.min(max, v));
+export const clampTarget = ({ x, y }) => ({ x: inside(x, W), y: inside(y, H) });
+
+// Where a strike lands. Rows and lines run along the aim, through the target.
+export function strikePoints(power, aim, target) {
+  const along = d => ({ x: target.x + Math.cos(aim) * d, y: target.y + Math.sin(aim) * d });
+  if (power === 'airstrike') return [-2.2, 0, 2.2].map(along);
+  if (power !== 'gunship') return [target];
+  return Array.from({ length: 69 }, (_, i) => along((i - 34) * 0.8)).filter(p => p.x >= 0 && p.x <= W && p.y >= 0 && p.y <= H);
+}
+
+function callStrike(state, t, target) {
+  const { power } = t, { radius, delay, gap } = POWERS[power];
+  strikePoints(power, t.aim, target).forEach((p, i) => state.impacts.push({ ...p, power, radius, fuse: delay + i * gap, owner: t.id }));
+  emit(state, 'strike', target.x, target.y, { power, kind: t.kind, angle: t.aim });
+  t.power = null;
+}
+
+function updateImpacts(state) {
+  for (const i of state.impacts) {
+    i.fuse -= DT;
+    if (i.fuse > 0) continue;
+    if (i.power !== 'emp') {
+      blast(state, i, i.radius);
+      continue;
+    }
+    emit(state, 'emp', i.x, i.y, { radius: i.radius });
+    for (const t of state.tanks) if (t.alive && t.id !== i.owner && near(i, t, i.radius)) t.stun = STUN;
+  }
+  state.impacts = state.impacts.filter(i => i.fuse > 0);
+}
+
+// Centres of all floor tiles that can be driven to from p.
+function reachable(grid, p) {
+  const found = [{ x: Math.floor(p.x) + 0.5, y: Math.floor(p.y) + 0.5 }], key = q => q.y * W + q.x;
+  const seen = new Set(found.map(key));
+  for (const { x, y } of found) {
+    for (const q of [{ x: x + 1, y }, { x: x - 1, y }, { x, y: y + 1 }, { x, y: y - 1 }]) {
+      if (cell(grid, q.x, q.y) !== '.' || seen.has(key(q))) continue;
+      seen.add(key(q));
+      found.push(q);
+    }
+  }
+  return found;
+}
+
+function updateDrops(state) {
+  const alive = state.tanks.filter(t => t.alive);
+  state.dropT -= DT;
+  if (state.dropT <= 0 && alive.length) {
+    state.dropT = DROP_MIN + (DROP_MAX - DROP_MIN) * random(state) / 2 ** 32;
+    const spots = reachable(state.grid, alive[0]).filter(p => ![...alive, ...state.drops].some(o => near(p, o, 3)));
+    if (state.drops.length < MAX_DROPS && spots.length) {
+      const powers = Object.keys(POWERS), spot = spots[random(state) % spots.length];
+      state.drops.push({ id: state.nextId++, ...spot, power: powers[random(state) % powers.length] });
+      emit(state, 'drop', spot.x, spot.y);
+    }
+  }
+  for (const t of alive) {
+    const d = !t.power && state.drops.find(d => near(d, t, PICKUP_R));
+    if (!d) continue;
+    t.power = d.power;
+    state.drops = state.drops.filter(o => o !== d);
+    emit(state, 'pickup', d.x, d.y, { power: d.power, kind: t.kind });
+  }
+}
+
 // ---- rounds ----
 
 function setPhase(state, phase) {
@@ -219,6 +300,9 @@ function loadRound(state) {
   state.drawT = DRAW_WINDOW;
   state.shells = [];
   state.mines = [];
+  state.drops = [];
+  state.impacts = [];
+  state.dropT = FIRST_DROP;
   state.grid = map.map(row => row.replace(/[12]/g, '.'));
   state.tanks = ['p1', 'p2'].map((kind, i) => {
     const spawn = String(((i + state.round) % 2) + 1); // sides swap every round
@@ -227,7 +311,7 @@ function loadRound(state) {
     const { car, weapon } = state.mode === 'hood' ? cleanPick(state.picks?.[i]) : { car: null, weapon: null };
     return {
       id: state.nextId++, kind, car, weapon, x: x + 0.5, y: y + 0.5, vx: 0, vy: 0, body: facing, aim: facing,
-      alive: true, reload: 0, burst: 0, gap: 0,
+      alive: true, reload: 0, burst: 0, gap: 0, power: null, stun: 0,
     };
   });
 }
@@ -251,7 +335,8 @@ function clean(raw, t) {
   const axis = v => (Number.isFinite(v) ? Math.max(-1, Math.min(1, v)) : 0);
   return {
     mx: axis(raw?.mx), my: axis(raw?.my), aim: Number.isFinite(raw?.aim) ? wrap(raw.aim) : t.aim,
-    fire: raw?.fire === true, mine: raw?.mine === true,
+    fire: raw?.fire === true, mine: raw?.mine === true, use: raw?.use === true,
+    target: clampTarget(Number.isFinite(raw?.tx) && Number.isFinite(raw?.ty) ? { x: raw.tx, y: raw.ty } : t),
   };
 }
 
@@ -275,11 +360,18 @@ export function step(state, inputs) {
     const input = clean(inputs?.[i], t);
     t.aim = input.aim;
     updateGun(state, t, input.fire);
-    if (input.mine) layMine(state, t);
-    drive(state, t, input.mx, input.my);
+    const strike = input.use && t.power;
+    if (strike) callStrike(state, t, input.target);
+    if (input.mine || (input.use && !strike)) layMine(state, t);
+    if (t.stun > 0) {
+      t.stun = Math.max(0, t.stun - DT);
+      t.vx = t.vy = 0;
+    } else drive(state, t, input.mx, input.my);
   });
   moveShells(state);
   updateMines(state);
+  updateImpacts(state);
+  updateDrops(state);
 
   if (state.drawT > EPS) return;
   state.winner = state.tanks.findIndex(t => t.alive); // -1 when both died: a draw
@@ -295,9 +387,11 @@ export function snapshot(state) {
     ...pick(state, 'tick', 'phase', 'phaseT', 'round', 'arenaName', 'winner', 'mode'),
     scores: [...state.scores],
     grid: [...state.grid],
-    tanks: state.tanks.map(t => pick(t, 'id', 'kind', 'x', 'y', 'body', 'aim', 'alive', 'car', 'weapon')),
+    tanks: state.tanks.map(t => pick(t, 'id', 'kind', 'x', 'y', 'body', 'aim', 'alive', 'car', 'weapon', 'power', 'stun')),
     shells: state.shells.map(s => pick(s, 'id', 'x', 'y', 'vx', 'vy', 'owner')),
     mines: state.mines.map(m => pick(m, 'id', 'x', 'y', 'vx', 'vy', 'fuse', 'owner')),
+    drops: state.drops.map(d => pick(d, 'id', 'x', 'y', 'power')),
+    impacts: state.impacts.map(i => pick(i, 'x', 'y', 'power', 'radius', 'fuse', 'owner')),
     events: state.events.map(e => pick(e, ...Object.keys(e))),
   };
 }
