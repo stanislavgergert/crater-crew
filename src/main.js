@@ -72,7 +72,8 @@ function newGame() {
 }
 
 function tickHost() {
-  // Clicks bunched up by lag wait for the reload instead of being swallowed by it.
+  // Clicks bunched up by lag wait out the end of a reload. Earlier ones are dropped, or spamming would queue up shots.
+  if (game.tanks[1].reload > 0.25) remote.fire = 0;
   const guestInput = { ...remote, fire: game.tanks[1].reload <= 0 && take(remote, 'fire'), mine: take(remote, 'mine') };
   step(game, [takeInput(), guestInput]);
   prev = cur;

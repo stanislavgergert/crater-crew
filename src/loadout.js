@@ -11,7 +11,7 @@ export const CARS = {
 // burst: bullets per pull, gap seconds apart, each up to spread radians off target.
 export const WEAPONS = {
   pistol: { name: 'Pistol', about: 'Bullets bounce twice.', speed: 8, bounces: 2, max: 5, reload: 0.18, burst: 1, gap: 0, spread: 0 },
-  smg: { name: 'SMG', about: 'Bursts of three, less accurate.', speed: 8.5, bounces: 1, max: 6, reload: 0.45, burst: 3, gap: 0.06, spread: 0.1 },
+  smg: { name: 'SMG', about: 'Bursts of three, then a pause.', speed: 8.5, bounces: 1, max: 6, reload: 1, burst: 3, gap: 0.06, spread: 0.1 },
   rifle: { name: 'Rifle', about: 'Very fast bullets, few at a time.', speed: 12, bounces: 1, max: 3, reload: 0.35, burst: 1, gap: 0, spread: 0 },
 };
 
