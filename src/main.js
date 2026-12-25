@@ -1,5 +1,8 @@
 import { unlock, playEvents, setMuted } from './audio.js';
+import { drawCar } from './cars.js';
+import { HOOD_LEVELS } from './levels-hood.js';
 import { LEVELS } from './levels.js';
+import { CARS, WEAPONS, cleanPick } from './loadout.js';
 import { host, join, cleanCode } from './net.js';
 import { createRenderer } from './render.js';
 import { DT, createGame, snapshot, step } from './sim.js';
@@ -8,13 +11,16 @@ const MAX_CATCH_UP = 0.25; // seconds of simulation per wake-up
 const SEND_EVERY = 2; // ticks, so 30 snapshots per second
 const BUFFER = 3; // ticks the guest draws behind the newest snapshot, 50 ms
 const MAX_QUEUED_PRESSES = 5;
+const PICK_KEY = 'crater-crew-pick';
 
 const $ = (id) => document.getElementById(id);
 const canvas = $('game');
 const menu = $('menu');
 const renderer = createRenderer(canvas);
 
-let mode = null; // null (start screen), 'host' or 'guest'
+let mode = ''; // '' (main menu), 'moon' or 'hood'
+let role = null; // null (not playing), 'host' or 'guest'
+let pick = loadPick();
 let link = null;
 let me = 0;
 let view = null; // what was drawn last
@@ -29,7 +35,7 @@ let presses, aim;
 const take = (from, key) => from[key] > 0 && from[key]-- > 0;
 
 // Host only
-let game, prev, cur, remote, outbox, unsent;
+let game, guestPick, prev, cur, remote, outbox, unsent;
 
 // Guest only
 let snaps, clock;
@@ -56,7 +62,12 @@ function takeInput() {
 // Host simulation
 
 function newGame() {
-  game = createGame({ levels: LEVELS, seed: crypto.getRandomValues(new Uint32Array(1))[0] });
+  game = createGame({
+    levels: mode === 'hood' ? HOOD_LEVELS : LEVELS,
+    seed: crypto.getRandomValues(new Uint32Array(1))[0],
+    mode,
+    picks: [pick, guestPick],
+  });
   prev = cur = snapshot(game);
 }
 
@@ -79,6 +90,7 @@ function receiveInput(input) {
 // Guest playback
 
 function receiveSnapshot(snap) {
+  if (snap.mode !== mode) setMode(snap.mode); // the host decides
   if (snaps.length && snap.tick <= snaps.at(-1).tick) { // the host started a rematch
     for (const skipped of snaps.slice(1)) events.push(...skipped.events);
     snaps = [];
@@ -119,6 +131,7 @@ function blend(a, b, t) {
     ...a,
     tanks: move(a.tanks, b.tanks, (o, next) => ({ body: mixAngle(o.body, next.body), aim: mixAngle(o.aim, next.aim) })),
     shells: move(a.shells, b.shells),
+    mines: move(a.mines, b.mines),
   };
 }
 
@@ -127,12 +140,12 @@ function advance() {
   const now = performance.now();
   const dt = Math.min((now - last) / 1000, MAX_CATCH_UP);
   last = now;
-  if (!mode) return;
+  if (!role) return;
   for (acc += dt; acc >= DT; acc -= DT) {
-    if (mode === 'host') tickHost();
+    if (role === 'host') tickHost();
     else link.sendInput(takeInput());
   }
-  if (mode === 'host' && unsent >= SEND_EVERY && link.send({ ...cur, events: outbox })) {
+  if (role === 'host' && unsent >= SEND_EVERY && link.send({ ...cur, events: outbox })) {
     outbox = [];
     unsent = 0;
   }
@@ -146,8 +159,9 @@ function frame() {
   const dt = Math.min((now - lastFrame) / 1000, 0.1);
   lastFrame = now;
   advance();
-  if (!mode) return;
-  view = mode === 'host' ? blend(prev, cur, acc / DT) : guestView(dt);
+  drawPreview(now / 1000);
+  if (!role) return;
+  view = role === 'host' ? blend(prev, cur, acc / DT) : guestView(dt);
   if (!view) return;
   if (view.tanks[me].alive) {
     updateAim();
@@ -157,19 +171,88 @@ function frame() {
   const fresh = events;
   events = [];
   renderer.draw({ ...view, events: fresh, me, mouse: renderer.toWorld(mouse.x, mouse.y) }, dt);
-  playEvents(fresh);
+  playEvents(fresh, view.mode);
+}
+
+// Car and weapon
+
+function loadPick() {
+  try {
+    return cleanPick(JSON.parse(localStorage.getItem(PICK_KEY)));
+  } catch { // storage blocked or damaged
+    return cleanPick();
+  }
+}
+
+function buildOptions(group, table) {
+  $(`${group}-options`).append(...Object.entries(table).map(([key, { name, about }]) => {
+    const label = document.createElement('label');
+    const input = document.createElement('input');
+    const title = document.createElement('strong');
+    const text = document.createElement('small');
+    Object.assign(input, { type: 'radio', name: group, value: key, checked: pick[group] === key });
+    title.textContent = name;
+    text.textContent = about;
+    label.append(input, title, text);
+    return label;
+  }));
+}
+
+function changePick(e) {
+  pick = { ...pick, [e.target.name]: e.target.value };
+  try {
+    localStorage.setItem(PICK_KEY, JSON.stringify(pick));
+  } catch { /* storage blocked: the pick lasts until the page closes */ }
+  if (role === 'host') game.picks = [pick, guestPick];
+  if (role === 'guest') link.sendPick(pick);
+}
+
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
+function drawPreview(time) {
+  const box = $('preview');
+  const { clientWidth: w, clientHeight: h } = box;
+  if (!w) return; // not on screen
+  const width = Math.round(w * devicePixelRatio), height = Math.round(h * devicePixelRatio);
+  if (box.width !== width || box.height !== height) Object.assign(box, { width, height });
+  const ctx = box.getContext('2d');
+  const zoom = height * 0.75;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, width, height);
+  ctx.setTransform(zoom, 0, 0, zoom, width / 2, height / 2);
+  const t = calm.matches ? 0 : time;
+  drawCar(ctx, { ...pick, player: role ? me : 0, body: 0, aim: t * 0.8 - 0.6, alive: true, time: t, moving: false });
 }
 
 // Screens
 
+function setMode(newMode) {
+  mode = newMode;
+  document.body.dataset.mode = mode; // the page's CSS shows the parts for this mode
+}
+
+function showMainMenu() {
+  const card = $(mode);
+  setMode('');
+  $('lobby').hidden = true;
+  $('main-menu').hidden = false;
+  card.focus();
+}
+
 function showHome(message) {
-  $('start').hidden = $('home').hidden = false;
-  $('wait').hidden = $('result').hidden = true;
+  $('home-pick').append($('picker'));
+  $('start').hidden = $('lobby').hidden = $('home').hidden = $('home-pick').hidden = false;
+  $('main-menu').hidden = $('wait').hidden = $('result').hidden = true;
   $('status').textContent = message;
+  $('host').focus();
+}
+
+function openMenu() {
+  $('menu-pick').append($('picker'));
+  menu.showModal();
 }
 
 function showWait(message) {
-  $('home').hidden = $('room').hidden = true;
+  $('home').hidden = $('home-pick').hidden = $('room').hidden = true;
   $('wait').hidden = false;
   $('status').textContent = message;
   $('cancel').focus();
@@ -182,13 +265,13 @@ function showResult() {
   if (!over) return;
   $('result-text').textContent =
     `${view.winner === me ? 'You win the match' : 'Your friend wins the match'}, ${view.scores[me]} to ${view.scores[1 - me]}`;
-  $('rematch').hidden = mode === 'guest';
-  $('waiting').hidden = mode === 'host';
+  $('rematch').hidden = role === 'guest';
+  $('waiting').hidden = role === 'host';
 }
 
-function play(newMode) {
-  mode = newMode;
-  me = mode === 'host' ? 0 : 1;
+function play(newRole) {
+  role = newRole;
+  me = role === 'host' ? 0 : 1;
   view = null;
   events = [];
   outbox = [];
@@ -197,13 +280,13 @@ function play(newMode) {
   presses = { fire: 0, mine: 0 };
   remote = { mx: 0, my: 0, aim: Math.PI, fire: 0, mine: 0 };
   held.clear();
-  if (mode === 'host') newGame();
+  if (role === 'host') newGame();
   $('start').hidden = true;
   canvas.focus();
 }
 
 function leave(message = '') {
-  mode = null;
+  role = null;
   link?.close();
   link = null;
   menu.close();
@@ -222,26 +305,45 @@ function copyLink() {
 }
 
 function readInvite() {
-  const code = cleanCode(new URLSearchParams(location.hash.slice(1)).get('room') ?? '');
-  if (!code || mode || link) return;
+  const invite = new URLSearchParams(location.hash.slice(1));
+  const code = cleanCode(invite.get('room') ?? '');
+  if (!code || role || link) return;
+  setMode(invite.get('mode') === 'hood' ? 'hood' : 'moon');
+  showHome(`You are invited to room ${code}. ${mode === 'hood' ? 'Pick your car and weapon, then press' : 'Press'} Join to play.`);
   $('code').value = code;
-  $('status').textContent = `You are invited to room ${code}. Press Join to play.`;
   $('join').focus();
 }
+
+for (const id of ['moon', 'hood']) {
+  $(id).addEventListener('click', () => {
+    setMode(id);
+    showHome('');
+  });
+}
+$('back').addEventListener('click', showMainMenu);
+$('picker').addEventListener('change', changePick);
 
 $('host').addEventListener('click', () => {
   showWait('Opening a room…');
   link = host({
     onCode(code) {
       $('room-code').textContent = code;
-      $('invite').value = `${location.href.split('#')[0]}#room=${code}`;
-      $('room').hidden = false;
+      $('invite').value = `${location.href.split('#')[0]}#room=${code}&mode=${mode}`;
+      $('room').hidden = $('home-pick').hidden = false; // the car can still change while waiting
       $('status').textContent = 'Waiting for your friend. The match starts when they join.';
       $('copy').focus();
     },
-    onJoin: () => play('host'),
+    onJoin(newPick) {
+      guestPick = newPick;
+      play('host');
+    },
+    onPick(newPick) {
+      guestPick = newPick;
+      game.picks = [pick, guestPick];
+    },
     onInput: receiveInput,
     onLeave: partnerLeft,
+    onNotice: (message) => { $('status').textContent = message; },
     onError: leave,
   });
 });
@@ -249,7 +351,7 @@ $('host').addEventListener('click', () => {
 $('join-form').addEventListener('submit', (e) => {
   e.preventDefault();
   showWait('Connecting to your friend…');
-  link = join($('code').value, {
+  link = join($('code').value, pick, {
     onOpen: () => play('guest'),
     onSnapshot: receiveSnapshot,
     onLeave: partnerLeft,
@@ -271,12 +373,12 @@ const GAME_KEYS = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowLeft', 'Arro
 
 addEventListener('keydown', (e) => {
   unlock();
-  if (!mode) return;
+  if (!role) return;
   if (e.code === 'Escape') {
     e.preventDefault(); // otherwise the browser closes the dialog that this key just opened
     held.clear();
     if (menu.open) menu.close();
-    else menu.showModal();
+    else openMenu();
   } else if (GAME_KEYS.includes(e.code) && !menu.open && !(e.code === 'Space' && e.target.closest('button'))) {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     e.preventDefault();
@@ -289,7 +391,7 @@ addEventListener('blur', () => held.clear());
 addEventListener('mousemove', (e) => { mouse.x = e.clientX; mouse.y = e.clientY; });
 addEventListener('pointerdown', unlock);
 canvas.addEventListener('mousedown', (e) => {
-  if (!mode) return;
+  if (!role) return;
   if (e.button === 0) presses.fire++;
   if (e.button === 2) presses.mine++;
 });
@@ -301,5 +403,7 @@ addEventListener('pagehide', () => link?.close());
 const timer = new Worker(URL.createObjectURL(new Blob(['setInterval(() => postMessage(0), 1000 / 60)'])));
 timer.onmessage = advance;
 
+buildOptions('car', CARS);
+buildOptions('weapon', WEAPONS);
 readInvite();
 frame();

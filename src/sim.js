@@ -1,19 +1,34 @@
-// Duel rules and collisions. No DOM, deterministic for a given seed and inputs.
+// Duel rules and collisions for both modes. No DOM, deterministic for a given seed and inputs.
+import { CARS, WEAPONS, cleanPick } from './loadout.js';
 
 export const W = 22, H = 15, DT = 1 / 60, TANK_R = 0.4, SHELL_R = 0.1, BLAST_R = 1.8, WIN_SCORE = 5;
 
 // Tuning: tiles, seconds, radians.
-const SPEED = 3.2, TURN = 9, SHELL_SPEED = 5.5, BOUNCES = 1, MAX_SHELLS = 5, RELOAD = 0.1;
-const MAX_MINES = 2, FUSE = 10, ARM_TIME = 1, TRIGGER_R = 1, MINE_R = 0.25;
+// Iron Meadow uses these two instead of a car and a weapon from loadout.js.
+const TANK = { speed: 3.2, grip: Infinity };
+const TANK_GUN = { speed: 5.5, bounces: 1, max: 5, reload: 0.1, burst: 1, gap: 0, spread: 0 };
+const EXPLOSIVES = {
+  moon: { speed: 0, fuse: 10, proximity: true },
+  hood: { speed: 7, fuse: 1.6, proximity: false },
+};
+const TURN = 9, MAX_MINES = 2, ARM_TIME = 1, TRIGGER_R = 1, MINE_R = 0.25, GRENADE_DRAG = 1.2;
 const PHASE_TIME = 2.5, DRAW_WINDOW = 1;
+// Steps per tick: two rifle bullets meeting head-on close 0.1 per step, half the 0.2 they collide at.
 const MUZZLE = 0.55, SHELL_STEPS = 4, EPS = 1e-6;
 
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
 const near = (a, b, r) => (a.x - b.x) ** 2 + (a.y - b.y) ** 2 < r * r;
 const cell = (grid, x, y) => (x < 0 || y < 0 || x >= W || y >= H ? '#' : grid[Math.floor(y)][Math.floor(x)]);
+// mulberry32, returns 32 random bits
+function random(state) {
+  state.rng = (state.rng + 0x6d2b79f5) | 0;
+  let r = Math.imul(state.rng ^ (state.rng >>> 15), state.rng | 1);
+  r ^= r + Math.imul(r ^ (r >>> 7), r | 61);
+  return (r ^ (r >>> 14)) >>> 0;
+}
 const emit = (state, type, x, y, extra) => state.events.push({ type, x, y, ...extra });
 
-// ---- tanks ----
+// ---- tanks and cars: both are the same circle, called tank here ----
 
 // Pushes a tank circle out of the tiles. Faces go before corners, so seams in a flat wall do nothing.
 function settle(grid, x, y) {
@@ -39,12 +54,18 @@ export function fits(grid, x, y) {
   return cell(grid, x, y) === '.' && Math.abs(p.x - x) < EPS && Math.abs(p.y - y) < EPS;
 }
 
+// t.vx and t.vy are in tiles per tick, which keeps Iron Meadow positions exact to the last bit.
 function drive(state, t, mx, my) {
-  const len = Math.hypot(mx, my);
-  if (len < 0.01) return;
-  const k = (SPEED * DT) / Math.max(1, len), swing = wrap(Math.atan2(my, mx) - t.body);
-  t.body = wrap(t.body + Math.max(-TURN * DT, Math.min(TURN * DT, swing)));
-  let p = settle(state.grid, t.x + mx * k, t.y + my * k);
+  const { speed, grip } = CARS[t.car] ?? TANK, follow = Math.min(1, grip * DT);
+  const len = Math.hypot(mx, my), k = len < 0.01 ? 0 : (speed * DT) / Math.max(1, len);
+  if (k) {
+    const swing = wrap(Math.atan2(my, mx) - t.body);
+    t.body = wrap(t.body + Math.max(-TURN * DT, Math.min(TURN * DT, swing)));
+  }
+  const vx = t.vx * (1 - follow) + mx * k * follow, vy = t.vy * (1 - follow) + my * k * follow;
+  t.vx = t.vy = 0;
+  if (!vx && !vy) return;
+  let p = settle(state.grid, t.x + vx, t.y + vy);
   const o = state.tanks.find(o => o !== t && o.alive);
   if (o && near(p, o, 2 * TANK_R)) {
     const d = Math.hypot(p.x - o.x, p.y - o.y);
@@ -52,7 +73,9 @@ function drive(state, t, mx, my) {
     // Squeezed between a wall and the other tank: stay at the old, valid place.
     if (near(p, o, 2 * TANK_R - EPS)) return;
   }
-  if (fits(state.grid, p.x, p.y)) Object.assign(t, p);
+  if (!fits(state.grid, p.x, p.y)) return;
+  // The distance really covered is the new velocity: what went into a wall is gone.
+  Object.assign(t, { x: p.x, y: p.y, vx: p.x - t.x, vy: p.y - t.y });
 }
 
 // ---- shells ----
@@ -80,18 +103,30 @@ export function moveShell(grid, p, dt) {
   return bounces;
 }
 
-function fire(state, t) {
-  if (t.reload > 0 || state.shells.filter(s => s.owner === t.id).length >= MAX_SHELLS) return;
-  t.reload = RELOAD;
-  const vx = Math.cos(t.aim) * SHELL_SPEED, vy = Math.sin(t.aim) * SHELL_SPEED;
-  const x = t.x + Math.cos(t.aim) * MUZZLE, y = t.y + Math.sin(t.aim) * MUZZLE;
-  emit(state, 'fire', x, y);
+function updateGun(state, t, pressed) {
+  const gun = WEAPONS[t.weapon] ?? TANK_GUN;
+  t.reload -= DT;
+  t.gap -= DT;
+  if (state.shells.filter(s => s.owner === t.id).length >= gun.max) t.burst = 0;
+  else if (pressed && t.reload <= 0) {
+    t.reload = gun.reload;
+    t.burst = gun.burst;
+    t.gap = 0;
+  }
+  if (!t.burst || t.gap > EPS) return;
+  t.burst--;
+  t.gap += gun.gap;
+
+  const angle = t.aim + gun.spread * (random(state) / 2 ** 31 - 1);
+  const vx = Math.cos(angle) * gun.speed, vy = Math.sin(angle) * gun.speed;
+  const x = t.x + Math.cos(angle) * MUZZLE, y = t.y + Math.sin(angle) * MUZZLE;
+  emit(state, 'fire', x, y, { weapon: t.weapon });
   // Walk the shell along the barrel; with a wall in the way it just fizzles.
   const p = { x: t.x, y: t.y, vx, vy };
   for (let i = 0; i < 11; i++) {
-    if (moveShell(state.grid, p, MUZZLE / SHELL_SPEED / 11)) return emit(state, 'pop', x, y);
+    if (moveShell(state.grid, p, MUZZLE / gun.speed / 11)) return emit(state, 'pop', x, y);
   }
-  state.shells.push({ id: state.nextId++, ...p, owner: t.id, bounces: 0 });
+  state.shells.push({ id: state.nextId++, ...p, owner: t.id, bounces: 0, limit: gun.bounces });
 }
 
 function kill(state, t) {
@@ -109,13 +144,14 @@ function moveShells(state) {
       const bounces = moveShell(state.grid, s, DT / SHELL_STEPS);
       if (!bounces) continue;
       s.bounces += bounces;
-      if (s.bounces > BOUNCES) pop(s);
+      if (s.bounces > s.limit) pop(s);
       else emit(state, 'bounce', s.x, s.y);
     }
     state.shells.forEach((s, i) => {
       if (s.dead) return;
       const other = state.shells.find((o, j) => j > i && !o.dead && near(s, o, 2 * SHELL_R));
-      const mine = state.mines.find(m => !m.dead && near(s, m, MINE_R + SHELL_R));
+      // Bullets outrun a thrown grenade, so hitting your own would punish throw-then-shoot.
+      const mine = state.mines.find(m => !m.dead && (state.mode !== 'hood' || m.owner !== s.owner) && near(s, m, MINE_R + SHELL_R));
       const tank = state.tanks.find(t => t.alive && (s.bounces || t.id !== s.owner) && near(s, t, TANK_R + SHELL_R));
       if (!other && !mine && !tank) return;
       pop(s);
@@ -127,11 +163,15 @@ function moveShells(state) {
   }
 }
 
-// ---- mines ----
+// ---- mines, which are thrown grenades in the hood ----
 
 function layMine(state, t) {
   if (state.mines.filter(m => m.owner === t.id).length >= MAX_MINES) return;
-  state.mines.push({ id: state.nextId++, x: t.x, y: t.y, fuse: FUSE, owner: t.id });
+  // Starts at the centre of the tank, which is never in a wall, and bounces from there.
+  const { speed, fuse } = EXPLOSIVES[state.mode];
+  state.mines.push({
+    id: state.nextId++, x: t.x, y: t.y, vx: Math.cos(t.aim) * speed, vy: Math.sin(t.aim) * speed, fuse, owner: t.id,
+  });
   emit(state, 'mine', t.x, t.y);
 }
 
@@ -148,10 +188,16 @@ function explode(state, mine) {
 }
 
 function updateMines(state) {
+  const { fuse, proximity } = EXPLOSIVES[state.mode];
   for (const m of state.mines) {
     if (m.dead) continue;
     m.fuse -= DT;
-    const armed = m.fuse < FUSE - ARM_TIME;
+    if (m.vx || m.vy) {
+      moveShell(state.grid, m, DT);
+      m.vx *= 1 - GRENADE_DRAG * DT;
+      m.vy *= 1 - GRENADE_DRAG * DT;
+    }
+    const armed = proximity && m.fuse < fuse - ARM_TIME;
     const tripped = armed && state.tanks.some(t => t.alive && t.id !== m.owner && near(t, m, TRIGGER_R));
     if (m.fuse <= 0 || tripped) explode(state, m);
   }
@@ -178,28 +224,24 @@ function loadRound(state) {
     const spawn = String(((i + state.round) % 2) + 1); // sides swap every round
     const y = map.findIndex(row => row.includes(spawn)), x = map[y].indexOf(spawn);
     const facing = x < W / 2 ? 0 : Math.PI;
-    return { id: state.nextId++, kind, x: x + 0.5, y: y + 0.5, body: facing, aim: facing, alive: true, reload: 0 };
+    const { car, weapon } = state.mode === 'hood' ? cleanPick(state.picks?.[i]) : { car: null, weapon: null };
+    return {
+      id: state.nextId++, kind, car, weapon, x: x + 0.5, y: y + 0.5, vx: 0, vy: 0, body: facing, aim: facing,
+      alive: true, reload: 0, burst: 0, gap: 0,
+    };
   });
 }
 
-// Fisher-Yates driven by mulberry32, so the seed alone decides the arena order.
-function shuffled(list, seed) {
-  const out = [...list];
-  for (let i = out.length - 1; i > 0; i--) {
-    seed = (seed + 0x6d2b79f5) | 0;
-    let r = Math.imul(seed ^ (seed >>> 15), seed | 1);
-    r ^= r + Math.imul(r ^ (r >>> 7), r | 61);
-    const j = ((r ^ (r >>> 14)) >>> 0) % (i + 1);
-    [out[i], out[j]] = [out[j], out[i]];
-  }
-  return out;
-}
-
-export function createGame({ levels, seed }) {
+export function createGame({ levels, seed, mode, picks }) {
   const state = {
     tick: 0, phase: 'intro', phaseT: 0, round: 0, scores: [0, 0], events: [],
-    levels: shuffled(levels, seed), nextId: 1,
+    mode: mode === 'hood' ? 'hood' : 'moon', picks, levels: [...levels], rng: seed, nextId: 1,
   };
+  // Fisher-Yates, so the seed alone decides the arena order.
+  for (let i = levels.length - 1; i > 0; i--) {
+    const j = random(state) % (i + 1);
+    [state.levels[i], state.levels[j]] = [state.levels[j], state.levels[i]];
+  }
   loadRound(state);
   return state;
 }
@@ -231,9 +273,8 @@ export function step(state, inputs) {
   state.tanks.forEach((t, i) => {
     if (!t.alive) return;
     const input = clean(inputs?.[i], t);
-    t.reload -= DT;
     t.aim = input.aim;
-    if (input.fire) fire(state, t);
+    updateGun(state, t, input.fire);
     if (input.mine) layMine(state, t);
     drive(state, t, input.mx, input.my);
   });
@@ -251,12 +292,12 @@ const pick = (o, ...keys) => Object.fromEntries(keys.map(k => [k, round(o[k])]))
 
 export function snapshot(state) {
   return {
-    ...pick(state, 'tick', 'phase', 'phaseT', 'round', 'arenaName', 'winner'),
+    ...pick(state, 'tick', 'phase', 'phaseT', 'round', 'arenaName', 'winner', 'mode'),
     scores: [...state.scores],
     grid: [...state.grid],
-    tanks: state.tanks.map(t => pick(t, 'id', 'kind', 'x', 'y', 'body', 'aim', 'alive')),
+    tanks: state.tanks.map(t => pick(t, 'id', 'kind', 'x', 'y', 'body', 'aim', 'alive', 'car', 'weapon')),
     shells: state.shells.map(s => pick(s, 'id', 'x', 'y', 'vx', 'vy', 'owner')),
-    mines: state.mines.map(m => pick(m, 'id', 'x', 'y', 'fuse', 'owner')),
+    mines: state.mines.map(m => pick(m, 'id', 'x', 'y', 'vx', 'vy', 'fuse', 'owner')),
     events: state.events.map(e => pick(e, ...Object.keys(e))),
   };
 }

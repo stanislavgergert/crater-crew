@@ -5,7 +5,7 @@ const rotate = (row) => [...row].reverse().join('').replace('1', '2');
 const arena = (name, half) => ({ name, map: [...half, ...half.slice(0, 7).reverse().map(rotate)] });
 
 export const LEVELS = [
-  arena('Touchdown', [
+  arena('Open Field', [
     '......................',
     '......................',
     '.....##.........#.....',
@@ -35,7 +35,7 @@ export const LEVELS = [
     '..##......#x..........',
     '..........xx..........',
   ]),
-  arena('The Sinkhole', [
+  arena('Flooded Crater', [
     '......................',
     '..........oo..........',
     '....###...oo...#......',
@@ -55,7 +55,7 @@ export const LEVELS = [
     '.........xx....#......',
     'oo....#...##...#....oo',
   ]),
-  arena('Twin Vaults', [
+  arena('Twin Bunkers', [
     '......................',
     '.......#####..........',
     '.......#...x..........',

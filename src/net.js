@@ -1,8 +1,13 @@
 // Two browsers, one PeerJS data channel. Everything that arrives is untrusted and is checked here.
+// Handshake: the host sends { version }, the guest sends { pick }, then snapshots and inputs flow.
+import { CARS, WEAPONS, cleanPick } from './loadout.js';
+
+const VERSION = 3; // raise it whenever the messages change
 const PREFIX = 'crater-crew-duel-';
 const ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // no I, L, O, 0, 1
 const CODE_LENGTH = 6;
 const CONNECT_TIMEOUT = 15000;
+const PICK_TIMEOUT = 5000;
 const SILENCE_TIMEOUT = 5000;
 const MAX_BACKLOG = 64 * 1024; // bytes; a slow line gets fewer snapshots, not older ones
 
@@ -12,6 +17,7 @@ const NO_BROWSER = 'This browser does not support online play.';
 const NO_ROOM = 'There is no room with that code. Check the code, or ask your friend to host again.';
 const BLOCKED = 'Found the server, but could not connect to your friend. One of your networks may block direct connections. Try another network, such as a phone hotspot.';
 const FULL = 'That room already has two players.';
+const OLD_VERSION = 'You and your friend have different versions of the game. Both of you, reload the page, then try again.';
 
 export const cleanCode = (text) => text.toUpperCase().replace(/[^A-Z0-9]/g, '');
 
@@ -21,6 +27,13 @@ const newCode = () =>
 const isObject = (o) => typeof o === 'object' && o !== null;
 const finite = (o, keys) => isObject(o) && keys.every((k) => Number.isFinite(o[k]));
 const listOf = (list, test) => Array.isArray(list) && list.length <= 500 && list.every(test);
+const isKey = (table, key) => typeof key === 'string' && Object.hasOwn(table, key);
+
+// Unknown names become the default pick; anything that is not a pick message gives null.
+export function parsePick(d) {
+  if (typeof d?.pick?.car !== 'string' || typeof d.pick.weapon !== 'string') return null;
+  return cleanPick(d.pick);
+}
 
 export function parseInput(d) {
   if (!finite(d, ['mx', 'my', 'aim']) || typeof d.fire !== 'boolean' || typeof d.mine !== 'boolean') return null;
@@ -29,17 +42,21 @@ export function parseInput(d) {
 }
 
 export function parseSnapshot(d) {
+  const hood = d?.mode === 'hood';
+  const hasPick = (t) => (hood ? isKey(CARS, t.car) && isKey(WEAPONS, t.weapon) : t.car === null && t.weapon === null);
   const ok = finite(d, ['tick', 'phaseT', 'round'])
+    && (hood || d.mode === 'moon')
     && ['intro', 'play', 'roundover', 'matchover'].includes(d.phase)
     && typeof d.arenaName === 'string'
     && [0, 1, -1, null].includes(d.winner)
     && listOf(d.scores, Number.isFinite) && d.scores.length === 2
     && listOf(d.grid, (row) => typeof row === 'string' && /^[.#xo]{22}$/.test(row)) && d.grid.length === 15
-    && listOf(d.tanks, (t) => finite(t, ['x', 'y', 'body', 'aim']) && typeof t.alive === 'boolean')
+    && listOf(d.tanks, (t) => finite(t, ['x', 'y', 'body', 'aim']) && typeof t.alive === 'boolean' && hasPick(t))
     && d.tanks.length === 2 && d.tanks[0].kind === 'p1' && d.tanks[1].kind === 'p2'
     && listOf(d.shells, (s) => finite(s, ['x', 'y', 'vx', 'vy']))
-    && listOf(d.mines, (m) => finite(m, ['x', 'y', 'fuse']))
-    && listOf(d.events, (e) => finite(e, ['x', 'y']) && typeof e.type === 'string');
+    && listOf(d.mines, (m) => finite(m, ['x', 'y', 'vx', 'vy', 'fuse']))
+    && listOf(d.events, (e) => finite(e, ['x', 'y']) && typeof e.type === 'string'
+      && (e.weapon == null || isKey(WEAPONS, e.weapon)));
   return ok ? d : null;
 }
 
@@ -77,10 +94,34 @@ function createSession(onError) {
   return s;
 }
 
-export function host({ onCode, onJoin, onInput, onLeave, onError }) {
+// onNotice(message) reports a visitor who could not join; the room stays open.
+export function host({ onCode, onJoin, onPick, onInput, onLeave, onNotice, onError }) {
   const s = createSession(onError);
   let guest = null;
   let retries = 5;
+
+  function welcome(conn) {
+    const outdated = conn.metadata?.version !== VERSION;
+    conn.send(guest ? { full: true } : { version: VERSION });
+    if (guest || outdated) {
+      setTimeout(() => conn.close(), 1000); // leaves time for the message to arrive
+      if (!guest) onNotice(OLD_VERSION);
+      return;
+    }
+    guest = conn;
+    let started = false;
+    const timer = setTimeout(() => conn.close(), PICK_TIMEOUT);
+    conn.on('close', () => { if (!started) guest = null; });
+    conn.on('data', (data) => {
+      const pick = parsePick(data);
+      if (!pick || s.closed || !conn.open) return;
+      if (started) return onPick(pick);
+      started = true;
+      clearTimeout(timer);
+      s.watch(conn, parseInput, onInput, onLeave);
+      onJoin(pick);
+    });
+  }
 
   function open() {
     const code = newCode();
@@ -91,15 +132,7 @@ export function host({ onCode, onJoin, onInput, onLeave, onError }) {
       onCode(code);
     });
     peer.on('connection', (conn) => conn.on('open', () => {
-      if (s.closed) return;
-      if (guest) {
-        conn.send({ full: true });
-        setTimeout(() => conn.close(), 1000); // leaves time for the message to arrive
-        return;
-      }
-      guest = conn;
-      s.watch(conn, parseInput, onInput, onLeave);
-      onJoin();
+      if (!s.closed) welcome(conn);
     }));
     peer.on('error', ({ type }) => {
       if (type === 'unavailable-id' && retries-- > 0) {
@@ -129,7 +162,7 @@ export function host({ onCode, onJoin, onInput, onLeave, onError }) {
   };
 }
 
-export function join(text, { onOpen, onSnapshot, onLeave, onError }) {
+export function join(text, pick, { onOpen, onSnapshot, onLeave, onError }) {
   const s = createSession(onError);
   const code = cleanCode(text);
   let conn = null;
@@ -143,10 +176,12 @@ export function join(text, { onOpen, onSnapshot, onLeave, onError }) {
     peer.on('open', () => {
       if (s.closed) return;
       reachedServer = true;
-      conn = peer.connect(PREFIX + code, { reliable: true, serialization: 'json' });
-      conn.on('data', (data) => { if (data?.full === true) s.fail(FULL); });
+      conn = peer.connect(PREFIX + code, { reliable: true, serialization: 'json', metadata: { version: VERSION } });
       conn.on('error', () => { if (!conn.open) s.fail(BLOCKED); });
-      conn.on('open', () => {
+      conn.on('open', () => { if (!s.closed) conn.send({ pick }); });
+      conn.once('data', (data) => {
+        if (data?.full === true) return s.fail(FULL);
+        if (data?.version !== VERSION) return s.fail(OLD_VERSION);
         if (s.closed) return;
         s.stopTimeout();
         s.watch(conn, parseSnapshot, onSnapshot, onLeave);
@@ -161,8 +196,6 @@ export function join(text, { onOpen, onSnapshot, onLeave, onError }) {
     });
   }
 
-  return {
-    close: s.close,
-    sendInput(input) { if (!s.closed && conn?.open) conn.send(input); },
-  };
+  const send = (message) => { if (!s.closed && conn?.open) conn.send(message); };
+  return { close: s.close, sendInput: send, sendPick: (newPick) => send({ pick: newPick }) };
 }

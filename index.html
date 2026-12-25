@@ -6,34 +6,71 @@
   <title>Crater Crew</title>
   <link rel="icon" href="data:,">
   <style>
-    :root { color-scheme: dark; --ink: #e8eefc; --dim: #a9b6d3; --cyan: #6fe3f5; --orange: #ff9a4d; --night: #0a0e1c; --panel: #151c31; --line: #3b4a70; }
+    :root { color-scheme: dark; --ink: #f1f3e6; --dim: #c0c8ab; --accent: #d9e27a; --orange: #ff9a4d; --night: #161c12; --panel: #232b1b; --line: #55633f; }
     * { box-sizing: border-box; }
-    [hidden] { display: none !important; }
+    [hidden], [data-mode="moon"] [data-only="hood"], [data-mode="hood"] [data-only="moon"] { display: none !important; }
+    [data-mode="hood"] { --ink: #fff1e6; --dim: #e2c6c6; --accent: #ffc56e; --panel: #301a38; --line: #7a4d68; }
     body { margin: 0; min-height: 100vh; background: var(--night); color: var(--ink); font: 16px/1.5 system-ui, sans-serif; }
     #game { position: fixed; inset: 0; width: 100%; height: 100%; display: block; cursor: crosshair; outline: none; user-select: none; }
     #start {
       position: fixed; inset: 0; overflow: auto; display: grid; place-content: safe center; padding: 24px;
-      background:
-        radial-gradient(1.5px 1.5px at 30px 40px, #fff, transparent),
-        radial-gradient(1px 1px at 120px 90px, #cfe0ff, transparent),
-        radial-gradient(1px 1px at 80px 150px, #fff, transparent),
-        radial-gradient(1.5px 1.5px at 170px 20px, #9fc3ff, transparent),
-        var(--night);
-      background-size: 200px 180px, 200px 180px, 200px 180px, 200px 180px, auto;
+      background: linear-gradient(#161c12, #26301b 60%, #3a3d22);
     }
+    [data-mode="hood"] #start { background: linear-gradient(#1d1029, #3d1b3c 60%, #6b2f3c); }
+
+    #main-menu { position: fixed; inset: 0; display: grid; grid-template-columns: 1fr 1fr; }
+    #main-menu h1 { position: absolute; top: 6vh; width: 100%; text-align: center; pointer-events: none; }
+    .card { display: grid; place-content: center; border: 0; border-radius: 0; padding: 24px; color: #fff; }
+    .card span { display: block; max-width: 340px; padding: 20px 24px; border-radius: 12px; background: rgb(10 8 22 / .75); font-weight: 400; }
+    .card strong { display: block; font-size: 32px; line-height: 1.2; }
+    .card:hover span { background: rgb(10 8 22 / .9); }
+    .card:focus-visible { outline-offset: -8px; outline-width: 4px; }
+    #moon {
+      background:
+        linear-gradient(#5a452c, #5a452c) left bottom / 100% 6vh no-repeat,
+        radial-gradient(ellipse 70% 26% at 20% 100%, #4d6130 99%, transparent),
+        radial-gradient(ellipse 80% 34% at 85% 104%, #5f7539 99%, transparent),
+        radial-gradient(ellipse 60% 34% at 45% 92%, #3b4c2a 99%, transparent),
+        radial-gradient(ellipse 50% 12% at 30% 22%, rgb(255 255 255 / .28), transparent),
+        radial-gradient(ellipse 40% 9% at 78% 34%, rgb(255 255 255 / .22), transparent),
+        linear-gradient(#5f7f94, #a9b8b0 55%, #d8cfa4 75%);
+    }
+    #hood {
+      background:
+        repeating-linear-gradient(90deg, #ffd98f 0 36px, transparent 36px 72px) left bottom 7vh / 100% 5px no-repeat,
+        linear-gradient(#2b2234, #2b2234) left bottom -1px / 100% calc(14vh + 1px) no-repeat,
+        linear-gradient(#4a2145, #4a2145) left 4% bottom 14vh / 22% 13% no-repeat,
+        linear-gradient(#5b284c, #5b284c) left 36% bottom 14vh / 16% 8% no-repeat,
+        linear-gradient(#4a2145, #4a2145) left 70% bottom 14vh / 26% 11% no-repeat,
+        linear-gradient(#5b284c, #5b284c) right bottom 14vh / 14% 17% no-repeat,
+        radial-gradient(circle at 50% 74%, #ffe6ad 16vmin, transparent 16.3vmin),
+        linear-gradient(#2c1644, #a83a66 45%, #ff8a4c 72%, #ffc56e);
+    }
+
     .panel { width: min(440px, 100vw - 48px); }
+    [data-mode="hood"] #lobby { display: grid; grid-template-columns: 1fr 1fr; gap: 24px 40px; width: min(900px, 100vw - 48px); }
+    fieldset { min-width: 0; margin: 0 0 12px; padding: 0; border: 0; }
+    legend { padding: 0 0 4px; font-weight: 600; }
+    .options { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px; }
+    .options label { padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); cursor: pointer; line-height: 1.35; }
+    .options label:hover, .options label:has(:checked) { border-color: var(--accent); }
+    .options label:has(:checked) { box-shadow: inset 0 0 0 1px var(--accent); }
+    .options input { margin: 0 8px 0 0; accent-color: var(--accent); }
+    .options small { display: block; color: var(--dim); font-size: 14px; }
+    #preview { display: block; width: 100%; height: 110px; margin-bottom: 12px; border-radius: 8px; background: #57505c; }
     h1 { margin: 0; font-size: 48px; line-height: 1.1; letter-spacing: -1px; }
-    h2 { margin: 0 0 12px; font-size: 20px; }
+    h2 { margin: 0; font-size: 20px; }
     p { margin: 8px 0; }
     .dim { color: var(--dim); }
-    #status { min-height: 48px; color: var(--cyan); }
+    #status { min-height: 48px; color: var(--accent); }
     button, input[type="text"] { font: inherit; min-height: 44px; padding: 8px 16px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); }
     button { cursor: pointer; font-weight: 600; }
-    button:hover { border-color: var(--cyan); }
+    button:hover { border-color: var(--accent); }
     .primary { background: var(--orange); border-color: var(--orange); color: #231000; }
     .primary:hover { background: #ffb37a; }
-    :focus-visible { outline: 3px solid var(--cyan); outline-offset: 2px; }
+    :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
     #host { width: 100%; }
+    #back { margin-bottom: 16px; }
     .row { display: flex; gap: 8px; margin: 8px 0 16px; }
     .row input { flex: 1; min-width: 0; }
     #code { text-transform: uppercase; letter-spacing: 3px; }
@@ -44,10 +81,18 @@
     dd { margin: 0; color: var(--dim); }
     dialog, #result { border: 1px solid var(--line); border-radius: 12px; background: var(--panel); color: var(--ink); padding: 24px; }
     dialog::backdrop { background: rgb(5 8 18 / .6); }
-    dialog button { display: block; width: 100%; margin-top: 8px; }
+    dialog .row button { flex: 1; }
     #result { position: fixed; left: 50%; bottom: 32px; transform: translateX(-50%); text-align: center; max-width: calc(100vw - 32px); }
     .sr-only { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
     #result .row { justify-content: center; margin-bottom: 0; }
+    #menu { width: min(400px, 100vw - 24px); }
+    [data-mode="hood"] #menu { width: min(660px, 100vw - 24px); }
+    @media (max-width: 760px) {
+      #main-menu { grid-template: 1fr 1fr / 1fr; }
+      #main-menu h1 { top: 3vh; font-size: 36px; }
+      .card { padding-top: 48px; }
+      [data-mode="hood"] #lobby { grid-template-columns: 1fr; }
+    }
   </style>
   <script async src="https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js"
     integrity="sha384-x0YgkOr/3UOZP2CRDxGW9e0Q+2Qjyr3uJrm4xU32Y7ZCNAo7Cc7bjhrZMi/dwczu" crossorigin="anonymous"></script>
@@ -57,42 +102,63 @@
   <canvas id="game" tabindex="-1" aria-label="Game arena"></canvas>
 
   <main id="start">
-    <div class="panel">
+    <div id="main-menu">
       <h1>Crater Crew</h1>
-      <p class="dim">A two-player tank duel on the moon. First to 5 rounds wins.</p>
-      <p id="status" role="status"></p>
+      <button id="moon" class="card" type="button">
+        <span><strong>Iron Meadow</strong> Modern tanks, ricochets and mines on a muddy battlefield.</span>
+      </button>
+      <button id="hood" class="card" type="button">
+        <span><strong>Palm Heat</strong> Fast cars, hot tyres and grenades at sunset.</span>
+      </button>
+    </div>
 
-      <div id="home">
-        <button id="host" class="primary" type="button">Host a game</button>
-        <form id="join-form">
-          <label for="code">Room code from your friend</label>
-          <div class="row">
-            <input id="code" type="text" required autocomplete="off" autocapitalize="characters" spellcheck="false">
-            <button id="join" type="submit">Join</button>
-          </div>
-        </form>
-      </div>
+    <div id="lobby" class="panel" hidden>
+      <div>
+        <h1><span data-only="moon">Iron Meadow</span><span data-only="hood">Palm Heat</span></h1>
+        <p class="dim">Two players online. First to 5 rounds wins.</p>
+        <p id="status" role="status"></p>
 
-      <div id="wait" hidden>
-        <div id="room" hidden>
-          <p>Room code</p>
-          <p id="room-code"></p>
-          <label for="invite">Invite link</label>
-          <div class="row">
-            <input id="invite" type="text" readonly>
-            <button id="copy" type="button">Copy link</button>
-          </div>
+        <div id="home">
+          <button id="host" class="primary" type="button">Host a game</button>
+          <form id="join-form">
+            <label for="code">Room code from your friend</label>
+            <div class="row">
+              <input id="code" type="text" required autocomplete="off" autocapitalize="characters" spellcheck="false">
+              <button id="join" type="submit">Join</button>
+            </div>
+          </form>
+          <button id="back" type="button">Back to modes</button>
         </div>
-        <button id="cancel" type="button">Cancel</button>
+
+        <div id="wait" hidden>
+          <div id="room" hidden>
+            <p>Room code</p>
+            <p id="room-code"></p>
+            <label for="invite">Invite link</label>
+            <div class="row">
+              <input id="invite" type="text" readonly>
+              <button id="copy" type="button">Copy link</button>
+            </div>
+          </div>
+          <button id="cancel" type="button">Cancel</button>
+        </div>
+
+        <dl aria-label="Controls">
+          <dt>W A S D</dt><dd>Drive (arrow keys work too)</dd>
+          <dt>Mouse</dt><dd>Aim</dd>
+          <dt>Left click</dt><dd>Fire. Shots bounce off walls</dd>
+          <dt>Right click or Space</dt><dd><span data-only="moon">Drop a mine</span><span data-only="hood">Throw a grenade</span></dd>
+          <dt>Escape</dt><dd>Menu</dd>
+        </dl>
       </div>
 
-      <dl aria-label="Controls">
-        <dt>W A S D</dt><dd>Drive (arrow keys work too)</dd>
-        <dt>Mouse</dt><dd>Aim</dd>
-        <dt>Left click</dt><dd>Fire. Shells bounce once off walls</dd>
-        <dt>Right click or Space</dt><dd>Drop a mine</dd>
-        <dt>Escape</dt><dd>Menu</dd>
-      </dl>
+      <div id="home-pick" data-only="hood">
+        <div id="picker">
+          <canvas id="preview" role="img" aria-label="Preview of your car and weapon"></canvas>
+          <fieldset><legend>Car</legend><div id="car-options" class="options"></div></fieldset>
+          <fieldset><legend>Weapon</legend><div id="weapon-options" class="options"></div></fieldset>
+        </div>
+      </div>
     </div>
   </main>
 
@@ -109,9 +175,15 @@
   <dialog id="menu" aria-labelledby="menu-title">
     <h2 id="menu-title">Menu</h2>
     <p class="dim">The match keeps running.</p>
+    <div class="row">
+      <button id="resume" class="primary" type="button" autofocus>Resume</button>
+      <button id="leave" type="button">Leave the match</button>
+    </div>
     <label><input id="mute" type="checkbox"> Mute sound</label>
-    <button id="resume" class="primary" type="button" autofocus>Resume</button>
-    <button id="leave" type="button">Leave the match</button>
+    <div data-only="hood">
+      <p class="dim">A new car or weapon applies next round.</p>
+      <div id="menu-pick"></div>
+    </div>
   </dialog>
 </body>
 </html>

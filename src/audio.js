@@ -31,13 +31,14 @@ export function setMuted(value) {
   if (master) master.gain.value = muted ? 0 : VOLUME;
 }
 
-export function playEvents(events = []) {
+export function playEvents(events = [], mode = 'moon') {
   // While suspended, sounds would pile up and all play at once on resume.
   if (ctx?.state !== 'running' || muted) return;
+  const sounds = mode === 'hood' ? HOOD_SOUNDS : SOUNDS;
   const played = {};
   for (const e of events) {
     played[e.type] = (played[e.type] ?? 0) + 1;
-    if (played[e.type] <= MAX_SAME) SOUNDS[e.type]?.(e);
+    if (played[e.type] <= MAX_SAME) sounds[e.type]?.(e);
   }
 }
 
@@ -52,6 +53,27 @@ const SOUNDS = {
   phase(e) {
     const { notes, gap } = JINGLES[e.phase] ?? { notes: [] };
     notes.forEach((freq, i) => tone('triangle', freq, freq, gap * 1.6, 0.35, i * gap));
+  },
+};
+
+const GUNSHOTS = {
+  pistol() { noise(0.09, 5200, 700, 0.65); tone('triangle', 330, 75, 0.09, 0.45); },
+  smg() { noise(0.05, 6800, 1600, 0.45); tone('square', 380, 150, 0.04, 0.12); },
+  rifle() { noise(0.15, 4600, 320, 0.85); tone('sawtooth', 190, 45, 0.14, 0.35); noise(0.32, 1100, 180, 0.2, 0.05); },
+};
+
+const HOOD_SOUNDS = {
+  ...SOUNDS,
+  fire(e) { (GUNSHOTS[e.weapon] ?? GUNSHOTS.pistol)(); },
+  bounce() { noise(0.03, 7500, 3000, 0.25); tone('sine', 2700, 950, 0.17, 0.15); },
+  pop() { noise(0.05, 3400, 800, 0.25); },
+  mine() { tone('square', 1900, 1900, 0.02, 0.15); noise(0.18, 700, 2600, 0.55, 0.04); }, // pin, then the throw
+  boom() { noise(0.1, 6500, 1400, 0.5); noise(0.9, 1400, 50, 1); tone('sine', 95, 28, 0.7, 0.9); noise(0.3, 2800, 600, 0.14, 0.28); },
+  death() { // crunch, bent metal, falling glass
+    noise(0.5, 2600, 90, 0.8);
+    tone('square', 310, 170, 0.22, 0.14);
+    tone('square', 437, 226, 0.18, 0.1, 0.05);
+    [3100, 2650, 3500].forEach((freq, i) => tone('sine', freq, freq * 0.9, 0.07, 0.07, 0.16 + i * 0.06));
   },
 };
 
