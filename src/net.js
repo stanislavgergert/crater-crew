@@ -1,0 +1,168 @@
+// Two browsers, one PeerJS data channel. Everything that arrives is untrusted and is checked here.
+const PREFIX = 'crater-crew-duel-';
+const ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // no I, L, O, 0, 1
+const CODE_LENGTH = 6;
+const CONNECT_TIMEOUT = 15000;
+const SILENCE_TIMEOUT = 5000;
+const MAX_BACKLOG = 64 * 1024; // bytes; a slow line gets fewer snapshots, not older ones
+
+const NO_PEERJS = 'The online part did not load. Check your connection or ad blocker, then reload the page.';
+const NO_SERVER = 'Could not reach the room server. Check your connection or ad blocker, then try again.';
+const NO_BROWSER = 'This browser does not support online play.';
+const NO_ROOM = 'There is no room with that code. Check the code, or ask your friend to host again.';
+const BLOCKED = 'Found the server, but could not connect to your friend. One of your networks may block direct connections. Try another network, such as a phone hotspot.';
+const FULL = 'That room already has two players.';
+
+export const cleanCode = (text) => text.toUpperCase().replace(/[^A-Z0-9]/g, '');
+
+const newCode = () =>
+  Array.from(crypto.getRandomValues(new Uint32Array(CODE_LENGTH)), (n) => ALPHABET[n % ALPHABET.length]).join('');
+
+const isObject = (o) => typeof o === 'object' && o !== null;
+const finite = (o, keys) => isObject(o) && keys.every((k) => Number.isFinite(o[k]));
+const listOf = (list, test) => Array.isArray(list) && list.length <= 500 && list.every(test);
+
+export function parseInput(d) {
+  if (!finite(d, ['mx', 'my', 'aim']) || typeof d.fire !== 'boolean' || typeof d.mine !== 'boolean') return null;
+  const unit = (n) => Math.max(-1, Math.min(1, n));
+  return { mx: unit(d.mx), my: unit(d.my), aim: d.aim, fire: d.fire, mine: d.mine };
+}
+
+export function parseSnapshot(d) {
+  const ok = finite(d, ['tick', 'phaseT', 'round'])
+    && ['intro', 'play', 'roundover', 'matchover'].includes(d.phase)
+    && typeof d.arenaName === 'string'
+    && [0, 1, -1, null].includes(d.winner)
+    && listOf(d.scores, Number.isFinite) && d.scores.length === 2
+    && listOf(d.grid, (row) => typeof row === 'string' && /^[.#xo]{22}$/.test(row)) && d.grid.length === 15
+    && listOf(d.tanks, (t) => finite(t, ['x', 'y', 'body', 'aim']) && typeof t.alive === 'boolean')
+    && d.tanks.length === 2 && d.tanks[0].kind === 'p1' && d.tanks[1].kind === 'p2'
+    && listOf(d.shells, (s) => finite(s, ['x', 'y', 'vx', 'vy']))
+    && listOf(d.mines, (m) => finite(m, ['x', 'y', 'fuse']))
+    && listOf(d.events, (e) => finite(e, ['x', 'y']) && typeof e.type === 'string');
+  return ok ? d : null;
+}
+
+// Shared by both sides: one timeout, one watchdog, and at most one final callback.
+function createSession(onError) {
+  const s = { peer: null, closed: false };
+  let timer, watchdog;
+  s.close = () => {
+    s.closed = true;
+    clearTimeout(timer);
+    clearInterval(watchdog);
+    s.peer?.destroy();
+  };
+  s.end = (callback) => {
+    if (s.closed) return;
+    s.close();
+    callback();
+  };
+  s.fail = (message) => s.end(() => onError(message));
+  s.startTimeout = (message) => { timer = setTimeout(() => s.fail(message), CONNECT_TIMEOUT); };
+  s.stopTimeout = () => clearTimeout(timer);
+  s.watch = (conn, parse, onData, onLeave) => {
+    let seen = performance.now();
+    conn.on('data', (data) => {
+      const value = parse(data);
+      if (!value || s.closed) return;
+      seen = performance.now();
+      onData(value);
+    });
+    conn.on('close', () => s.end(onLeave));
+    watchdog = setInterval(() => {
+      if (performance.now() - seen > SILENCE_TIMEOUT) s.end(onLeave);
+    }, 1000);
+  };
+  return s;
+}
+
+export function host({ onCode, onJoin, onInput, onLeave, onError }) {
+  const s = createSession(onError);
+  let guest = null;
+  let retries = 5;
+
+  function open() {
+    const code = newCode();
+    const peer = s.peer = new Peer(PREFIX + code);
+    peer.on('open', () => {
+      if (s.closed) return;
+      s.stopTimeout();
+      onCode(code);
+    });
+    peer.on('connection', (conn) => conn.on('open', () => {
+      if (s.closed) return;
+      if (guest) {
+        conn.send({ full: true });
+        setTimeout(() => conn.close(), 1000); // leaves time for the message to arrive
+        return;
+      }
+      guest = conn;
+      s.watch(conn, parseInput, onInput, onLeave);
+      onJoin();
+    }));
+    peer.on('error', ({ type }) => {
+      if (type === 'unavailable-id' && retries-- > 0) {
+        peer.destroy();
+        open();
+      } else if (type === 'browser-incompatible') {
+        s.fail(NO_BROWSER);
+      } else if (!guest && type !== 'peer-unavailable' && type !== 'webrtc') {
+        s.fail(NO_SERVER); // the two skipped types mean one visitor failed to connect; the room is fine
+      }
+    });
+  }
+
+  if (window.Peer) {
+    s.startTimeout(NO_SERVER);
+    open();
+  } else s.fail(NO_PEERJS);
+
+  return {
+    close: s.close,
+    // Returns false when nothing was sent, so the caller can keep the events for the next snapshot.
+    send(snapshot) {
+      if (s.closed || !guest?.open || guest.dataChannel.bufferedAmount > MAX_BACKLOG) return false;
+      guest.send(snapshot);
+      return true;
+    },
+  };
+}
+
+export function join(text, { onOpen, onSnapshot, onLeave, onError }) {
+  const s = createSession(onError);
+  const code = cleanCode(text);
+  let conn = null;
+
+  if (code.length !== CODE_LENGTH) s.fail(`A room code has ${CODE_LENGTH} letters and digits.`);
+  else if (!window.Peer) s.fail(NO_PEERJS);
+  else {
+    let reachedServer = false;
+    const peer = s.peer = new Peer();
+    s.startTimeout(BLOCKED);
+    peer.on('open', () => {
+      if (s.closed) return;
+      reachedServer = true;
+      conn = peer.connect(PREFIX + code, { reliable: true, serialization: 'json' });
+      conn.on('data', (data) => { if (data?.full === true) s.fail(FULL); });
+      conn.on('error', () => { if (!conn.open) s.fail(BLOCKED); });
+      conn.on('open', () => {
+        if (s.closed) return;
+        s.stopTimeout();
+        s.watch(conn, parseSnapshot, onSnapshot, onLeave);
+        onOpen();
+      });
+    });
+    peer.on('error', ({ type }) => {
+      if (conn?.open) return; // the direct link outlives the room server
+      if (type === 'peer-unavailable') s.fail(NO_ROOM);
+      else if (type === 'browser-incompatible') s.fail(NO_BROWSER);
+      else s.fail(reachedServer ? BLOCKED : NO_SERVER);
+    });
+  }
+
+  return {
+    close: s.close,
+    sendInput(input) { if (!s.closed && conn?.open) conn.send(input); },
+  };
+}
