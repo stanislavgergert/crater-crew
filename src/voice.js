@@ -26,11 +26,15 @@ function lineFor(e) {
   return ['death', 'pickup', 'cuff'].includes(e.type) ? e.type : undefined;
 }
 
-// Only American voices, the most natural kind first. Any other voice would read these lines with a foreign accent.
+// Names of the male American voices in Edge, Windows and macOS, deep voices first. Browsers do not tell the gender.
+const MEN = ['Christopher', 'Eric', 'Roger', 'Guy', 'Brian', 'Andrew', 'Steffan', 'David', 'Mark', 'Aaron', 'Alex', 'Tom', 'Fred'];
+
+// Only American voices: men first, then the most natural kind. Any other voice would read these lines with a foreign accent.
 export function americanVoices(all) {
   const us = all.filter((v) => /^en[-_]US/i.test(v.lang));
-  const best = [/natural/i, /google/i].map((kind) => us.filter((v) => kind.test(v.name))).find((list) => list.length);
-  return best ?? us;
+  const men = MEN.flatMap((name) => us.filter((v) => new RegExp(`\\b${name}`).test(v.name))), pool = men.length ? men : us;
+  const best = [/natural/i, /google/i].map((kind) => pool.filter((v) => kind.test(v.name))).find((list) => list.length);
+  return best ?? pool;
 }
 
 export function speak(events) {

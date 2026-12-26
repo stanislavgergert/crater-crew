@@ -25,7 +25,7 @@ export const POWERS = {
   helicopter: { hood: true, name: 'Helicopter', radius: 0.6, delay: 1.2, gap: 0.07 },
 };
 export const powersOf = mode => Object.keys(POWERS).filter(power => !POWERS[power].hood === (mode !== 'hood'));
-const CHASE_TIME = 8, CHASER_R = 0.35, NITRO_TIME = 3, NITRO_BOOST = 1.7;
+const CHASE_TIME = 8, CHASER_R = 0.35, POLICE_HITS = 2, NITRO_TIME = 3, NITRO_BOOST = 1.7;
 const FIRST_DROP = 5, DROP_MIN = 8, DROP_MAX = 12, MAX_DROPS = 2, PICKUP_R = 0.75, STUN = 2;
 const PHASE_TIME = 2.5, DRAW_WINDOW = 1;
 // Steps per tick: two rifle bullets meeting head-on close 0.1 per step, half the 0.2 they collide at.
@@ -175,6 +175,10 @@ function moveShells(state) {
       else if (mine) explode(state, mine);
       else if (tank) kill(state, tank);
       else if (chaser.power === 'biker') detonate(state, chaser);
+      else if (++chaser.hits >= POLICE_HITS) {
+        chaser.dead = true;
+        emit(state, 'boom', chaser.x, chaser.y, { radius: 1.2 }); // only for show: the wreck hurts nobody
+      }
     });
     state.shells = state.shells.filter(s => !s.dead);
   }
@@ -257,7 +261,7 @@ function circle({ x, y }) {
 function callStrike(state, t, target) {
   const { power } = t, { radius, delay, gap, speed } = POWERS[power];
   if (power === 'nitro') t.boost = NITRO_TIME;
-  if (speed) state.chasers.push({ id: state.nextId++, power, x: t.x, y: t.y, body: t.body, fuse: CHASE_TIME, owner: t.id });
+  if (speed) state.chasers.push({ id: state.nextId++, power, x: t.x, y: t.y, body: t.body, fuse: CHASE_TIME, hits: 0, owner: t.id });
   strikePoints(power, t.aim, target).forEach((p, i) => state.impacts.push({ ...p, power, radius, fuse: delay + i * gap, owner: t.id }));
   emit(state, 'strike', target.x, target.y, { power, kind: t.kind, angle: t.aim });
   t.power = null;

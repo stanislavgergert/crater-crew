@@ -200,6 +200,16 @@ test('police handcuffs last two seconds: no driving, no shooting, no grenades', 
   assert.equal(g.chasers.length, 0);
 });
 
+test('two bullets destroy the police car, without hurting anyone', () => {
+  const { g } = hoodUse('police', level('', '', '1..................2'));
+  const shoot = [{}, { aim: Math.PI, fire: true }];
+  while (!g.chasers[0].hits) step(g, shoot);
+  run(g, 0.1);
+  assert.equal(g.chasers.length, 1);
+  const events = run(g, 0.8, shoot);
+  assert.deepEqual([g.chasers.length, count(events, 'boom'), count(events, 'cuff'), count(events, 'death')], [0, 1, 0, 0]);
+});
+
 test('chasers give up after eight seconds when there is no way through', () => {
   const cut = level('', '', '1', '', '', '######################', '', '', '', '', '', '', '2');
   for (const power of ['biker', 'police']) {
@@ -240,12 +250,17 @@ test('the helicopter covers its whole circle and nothing beyond', () => {
   assert.equal(count(run(g, 3), 'death'), 1);
 });
 
-test('voice lines use American voices only, the natural ones first', () => {
+test('voice lines use American voices only: men first, then the natural ones', () => {
   const voice = (name, lang) => ({ name, lang });
   const german = voice('Microsoft Hedda', 'de-DE'), british = voice('Google UK English Male', 'en-GB');
   const zira = voice('Microsoft Zira', 'en-US'), google = voice('Google US English', 'en-US'), guy = voice('Microsoft Guy Online (Natural)', 'en-US');
   assert.deepEqual(americanVoices([german, british]), []);
   assert.deepEqual(americanVoices([german, zira]), [zira]);
   assert.deepEqual(americanVoices([german, zira, british, google]), [google]);
+  const david = voice('Microsoft David', 'en-US'), jenny = voice('Microsoft Jenny Online (Natural)', 'en-US');
   assert.deepEqual(americanVoices([zira, google, guy]), [guy]);
+  assert.deepEqual(americanVoices([jenny, google, david]), [david]);
+  assert.deepEqual(americanVoices([jenny, david, guy]), [guy]);
+  const deep = voice('Microsoft Christopher Online (Natural)', 'en-US');
+  assert.deepEqual(americanVoices([jenny, guy, deep]), [deep, guy]);
 });
