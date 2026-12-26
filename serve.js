@@ -8,6 +8,7 @@ const port = process.env.PORT || 8080;
 const types = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
+  '.wav': 'audio/wav',
 };
 
 createServer(async (req, res) => {

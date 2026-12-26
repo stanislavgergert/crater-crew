@@ -1,23 +1,22 @@
-// Shouted lines for Palm Heat, spoken by the browser's own speech voices. All lines are original.
-const LINES = {
-  start: ['The fuck you doing in my hood, homie?', 'You know where you at?', 'Wrong street, fool!', 'Oh, you lost? Let me show you the way out.'],
-  taunt: ['Get the fuck off my block!', 'You shoot like my grandma, homie!', 'Yeah, keep running!', 'That all you got, fool?', 'Watch the paint, asshole!'],
-  death: ['Damn! Somebody call him a tow truck!', 'Sit your ass down!', 'Nice car. Was a nice car.', 'Told you, homie. My street!'],
-  pickup: ['Oh shit, look what I found!', 'Christmas came early, baby!', 'Now we\'re talking!'],
-  biker: ['Go get him, crazy boy!', 'My cousin\'s coming to say hi, homie!', 'He\'s got no brakes and no fucks to give!'],
-  nitro: ['Eat my dust, bitch!', 'Hold on to your ass!', 'Try to keep up, homie!'],
-  police: ['Hello, police? Yeah, that\'s him right there!', 'Oh shit, here come the cops!'],
-  cuff: ['Hands where I can see them!', 'Stop resisting!', 'You have the right to shut the fuck up!'],
-  helicopter: ['Chopper\'s up! Better run, fool!', 'Smile for the helicopter, homie!'],
-  win: ['This is my hood! Go the fuck home!', 'Tell your friends who runs this street!'],
-};
+// Plays the recorded lines of Palm Heat. The texts are in lines.js, the recordings in voice/.
+import { LINES } from './lines.js';
+
 const URGENT = ['win', 'death', 'biker', 'nitro', 'police', 'cuff', 'helicopter'];
 const PAUSE = 3500; // ms of quiet before a line that is not urgent
 const TAUNT_CHANCE = 0.05; // per shot
+const VOLUME = 0.85;
 
-const synth = globalThis.speechSynthesis;
-synth?.getVoices(); // browsers load the list on the first call
+// The file is named after its text, so a changed line can never play the old words.
+export const fileFor = (line) => `${line.toLowerCase().replace(/'/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}.wav`;
+
+let clips = null;
+let current = null;
 let lastLine = -PAUSE;
+
+function load() {
+  const clip = (line) => Object.assign(new Audio(new URL(`../voice/${fileFor(line)}`, import.meta.url)), { preload: 'auto', volume: VOLUME });
+  return Object.fromEntries(Object.entries(LINES).map(([key, lines]) => [key, lines.map(clip)]));
+}
 
 function lineFor(e) {
   if (e.type === 'phase') return { play: 'start', matchover: 'win' }[e.phase];
@@ -26,37 +25,18 @@ function lineFor(e) {
   return ['death', 'pickup', 'cuff'].includes(e.type) ? e.type : undefined;
 }
 
-// Names of the male American voices in Edge, Windows and macOS, deep voices first. Browsers do not tell the gender.
-const MEN = ['Christopher', 'Eric', 'Roger', 'Guy', 'Brian', 'Andrew', 'Steffan', 'David', 'Mark', 'Aaron', 'Alex', 'Tom', 'Fred'];
-
-// Only American voices: men first, then the most natural kind. Any other voice would read these lines with a foreign accent.
-export function americanVoices(all) {
-  const us = all.filter((v) => /^en[-_]US/i.test(v.lang));
-  const men = MEN.flatMap((name) => us.filter((v) => new RegExp(`\\b${name}`).test(v.name))), pool = men.length ? men : us;
-  const best = [/natural/i, /google/i].map((kind) => pool.filter((v) => kind.test(v.name))).find((list) => list.length);
-  return best ?? pool;
-}
-
 export function speak(events) {
-  if (!synth) return;
-  const spoken = events.map((e) => ({ e, key: lineFor(e) })).filter(({ key }) => key);
-  const { e, key } = spoken.find((s) => URGENT.includes(s.key)) ?? spoken[0] ?? {};
+  clips ??= load(); // on the first frame of a Palm Heat game, so that they are ready in time
+  const keys = events.map(lineFor).filter((key) => clips[key]?.length);
+  const key = keys.find((k) => URGENT.includes(k)) ?? keys[0];
   if (!key) return;
-  const voices = americanVoices(synth.getVoices());
-  if (!voices.length) return; // silence beats a German accent
-  if (URGENT.includes(key)) synth.cancel();
-  else if (synth.speaking || performance.now() - lastLine < PAUSE) return;
+  const speaking = current && !current.paused && !current.ended;
+  if (!URGENT.includes(key) && (speaking || performance.now() - lastLine < PAUSE)) return;
+  hush();
   lastLine = performance.now();
-
-  const options = LINES[key];
-  const line = new SpeechSynthesisUtterance(options[Math.floor(Math.random() * options.length)]);
-  // The two players sound different. A death is commented by the one who is still alive.
-  const second = (e.kind === 'p2') !== (key === 'death');
-  line.voice = voices[Number(second) % voices.length];
-  line.lang = 'en-US';
-  line.pitch = second ? 1 : 0.85;
-  line.rate = 1.1;
-  synth.speak(line);
+  current = clips[key][Math.floor(Math.random() * clips[key].length)];
+  current.currentTime = 0;
+  current.play().catch(() => {}); // not recorded yet, or cut off by the next line
 }
 
-export const hush = () => synth?.cancel();
+export const hush = () => current?.pause();

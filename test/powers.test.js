@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import { W, H, DT, POWERS, createGame, fits, powersOf, snapshot, step, strikePoints } from '../src/sim.js';
 import { LEVELS } from '../src/levels.js';
 import { HOOD_LEVELS } from '../src/levels-hood.js';
-import { americanVoices } from '../src/voice.js';
+import { existsSync, readdirSync } from 'node:fs';
+import { LINES } from '../src/lines.js';
+import { fileFor } from '../src/voice.js';
 
 const level = (...rows) => ({ name: 'T', map: Array.from({ length: H }, (_, y) => (rows[y] ?? '').padEnd(W, '.')) });
 const open = level('', '', '1', '', '', '', '', '', '', '', '', '', '2');
@@ -250,17 +252,8 @@ test('the helicopter covers its whole circle and nothing beyond', () => {
   assert.equal(count(run(g, 3), 'death'), 1);
 });
 
-test('voice lines use American voices only: men first, then the natural ones', () => {
-  const voice = (name, lang) => ({ name, lang });
-  const german = voice('Microsoft Hedda', 'de-DE'), british = voice('Google UK English Male', 'en-GB');
-  const zira = voice('Microsoft Zira', 'en-US'), google = voice('Google US English', 'en-US'), guy = voice('Microsoft Guy Online (Natural)', 'en-US');
-  assert.deepEqual(americanVoices([german, british]), []);
-  assert.deepEqual(americanVoices([german, zira]), [zira]);
-  assert.deepEqual(americanVoices([german, zira, british, google]), [google]);
-  const david = voice('Microsoft David', 'en-US'), jenny = voice('Microsoft Jenny Online (Natural)', 'en-US');
-  assert.deepEqual(americanVoices([zira, google, guy]), [guy]);
-  assert.deepEqual(americanVoices([jenny, google, david]), [david]);
-  assert.deepEqual(americanVoices([jenny, david, guy]), [guy]);
-  const deep = voice('Microsoft Christopher Online (Natural)', 'en-US');
-  assert.deepEqual(americanVoices([jenny, guy, deep]), [deep, guy]);
+test('every line has its recording, and no recording is left over', () => {
+  const files = Object.values(LINES).flat().map(fileFor), folder = new URL('../voice/', import.meta.url);
+  assert.deepEqual(files.filter((f) => !existsSync(new URL(f, folder))), []);
+  assert.deepEqual(readdirSync(folder).sort(), [...new Set(files)].sort());
 });
