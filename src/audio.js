@@ -34,7 +34,7 @@ export function setMuted(value) {
   if (muted) hush();
 }
 
-export function playEvents(events = [], mode = 'moon') {
+export function playEvents(events = [], mode = 'moon', nsfw = false) {
   // While suspended, sounds would pile up and all play at once on resume.
   if (ctx?.state !== 'running' || muted) return;
   const sounds = mode === 'hood' ? HOOD_SOUNDS : SOUNDS;
@@ -44,7 +44,7 @@ export function playEvents(events = [], mode = 'moon') {
     played[type] = (played[type] ?? 0) + 1;
     if (played[type] <= MAX_SAME) sounds[type]?.(e);
   }
-  if (mode === 'hood') speak(events);
+  if (mode === 'hood') speak(events, nsfw);
 }
 
 const SOUNDS = {

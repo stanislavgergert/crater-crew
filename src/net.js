@@ -3,7 +3,7 @@
 import { CARS, WEAPONS, cleanPick } from './loadout.js';
 import { POWERS } from './sim.js';
 
-const VERSION = 5; // raise it whenever the messages change
+const VERSION = 6; // raise it whenever the messages change
 const PREFIX = 'crater-crew-duel-';
 const ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // no I, L, O, 0, 1
 const CODE_LENGTH = 6;
@@ -51,6 +51,7 @@ export function parseSnapshot(d) {
     && (hood || d.mode === 'moon')
     && ['intro', 'play', 'roundover', 'matchover'].includes(d.phase)
     && typeof d.arenaName === 'string'
+    && typeof d.nsfw === 'boolean'
     && [0, 1, -1, null].includes(d.winner)
     && listOf(d.scores, Number.isFinite) && d.scores.length === 2
     && listOf(d.grid, (row) => typeof row === 'string' && /^[.#xo]{22}$/.test(row)) && d.grid.length === 15

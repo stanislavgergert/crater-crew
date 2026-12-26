@@ -65,6 +65,8 @@ function takeInput() {
 
 // Host simulation
 
+const hostSnapshot = () => ({ ...snapshot(game), nsfw: $('nsfw').checked }); // the host picks the lines for both
+
 function newGame() {
   game = createGame({
     levels: mode === 'hood' ? HOOD_LEVELS : LEVELS,
@@ -72,7 +74,7 @@ function newGame() {
     mode,
     picks: [pick, guestPick],
   });
-  prev = cur = snapshot(game);
+  prev = cur = hostSnapshot();
 }
 
 function tickHost() {
@@ -82,7 +84,7 @@ function tickHost() {
   const guestInput = { ...remote, fire, mine: take(remote, 'mine'), use: take(remote, 'use') };
   step(game, [takeInput(), guestInput]);
   prev = cur;
-  cur = snapshot(game);
+  cur = hostSnapshot();
   events.push(...cur.events);
   outbox.push(...cur.events);
   unsent++;
@@ -178,7 +180,7 @@ function frame() {
   const fresh = events;
   events = [];
   renderer.draw({ ...view, events: fresh, me, mouse: renderer.toWorld(mouse.x, mouse.y) }, dt);
-  playEvents(fresh, view.mode);
+  playEvents(fresh, view.mode, view.nsfw);
 }
 
 // Car and weapon

@@ -8,7 +8,7 @@ import { createGame, snapshot } from '../src/sim.js';
 const JUNK = [undefined, null, 0, 'x', true, [], {}, [[]], { length: 2 }];
 
 const moon = () => ({
-  mode: 'moon', tick: 4, phase: 'play', phaseT: 0.1, round: 0, arenaName: 'Test', winner: null, scores: [0, 0],
+  mode: 'moon', nsfw: false, tick: 4, phase: 'play', phaseT: 0.1, round: 0, arenaName: 'Test', winner: null, scores: [0, 0],
   grid: Array(15).fill('.'.repeat(22)),
   tanks: ['p1', 'p2'].map((kind, i) => ({ id: i, kind, x: 1, y: 1, body: 0, aim: 0, alive: true, car: null, weapon: null, power: null, stun: 0, boost: 0 })),
   shells: [{ id: 3, x: 1, y: 1, vx: 1, vy: 0, owner: 0 }],
@@ -65,7 +65,7 @@ test('parseSnapshot accepts both modes', () => {
 test('parseSnapshot accepts what the simulation really sends', () => {
   for (const mode of ['moon', 'hood']) {
     const game = createGame({ levels: LEVELS, seed: 1, mode, picks: [DEFAULT_PICK, DEFAULT_PICK] });
-    assert.ok(parseSnapshot(JSON.parse(JSON.stringify(snapshot(game)))), mode);
+    assert.ok(parseSnapshot(JSON.parse(JSON.stringify({ ...snapshot(game), nsfw: true }))), mode);
   }
 });
 
@@ -74,6 +74,7 @@ test('parseSnapshot rejects hostile values', () => {
   const breakages = {
     mode: (s) => { s.mode = 'space'; },
     'no mode, as in version 2': (s) => { delete s.mode; },
+    nsfw: (s) => { s.nsfw = 'yes'; },
     tick: (s) => { s.tick = '4'; },
     phase: (s) => { s.phase = 'constructor'; },
     winner: (s) => { s.winner = 2; },

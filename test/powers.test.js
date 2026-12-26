@@ -5,6 +5,7 @@ import { LEVELS } from '../src/levels.js';
 import { HOOD_LEVELS } from '../src/levels-hood.js';
 import { existsSync, readdirSync } from 'node:fs';
 import { LINES } from '../src/lines.js';
+import { LINES as NSFW_LINES } from '../src/lines-nsfw.js';
 import { fileFor } from '../src/voice.js';
 
 const level = (...rows) => ({ name: 'T', map: Array.from({ length: H }, (_, y) => (rows[y] ?? '').padEnd(W, '.')) });
@@ -253,7 +254,8 @@ test('the helicopter covers its whole circle and nothing beyond', () => {
 });
 
 test('every line has its recording, and no recording is left over', () => {
-  const files = Object.values(LINES).flat().map(fileFor), folder = new URL('../voice/', import.meta.url);
+  assert.deepEqual(Object.keys(NSFW_LINES), Object.keys(LINES));
+  const files = [LINES, NSFW_LINES].flatMap((set) => Object.values(set).flat()).map(fileFor), folder = new URL('../voice/', import.meta.url);
   assert.deepEqual(files.filter((f) => !existsSync(new URL(f, folder))), []);
   assert.deepEqual(readdirSync(folder).sort(), [...new Set(files)].sort());
 });
