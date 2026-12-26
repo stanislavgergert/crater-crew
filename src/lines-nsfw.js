@@ -5,18 +5,19 @@ export const LINES = {
   // a round begins
   start: [
     "The fuck you doing in my hood, homie?",
-    "You know where you at?",
+    "You know where you at, cunt?",
     "Wrong street, fool!",
-    "Oh, you lost? Let me show you the way out.",
+    "Oh, you lost babygirl? Let me show you the way out.",
   ],
 
   // now and then while shooting
   taunt: [
-    "Get the fuck off my block!",
+    "Get the fuck off my block, bitch!",
     "You shoot like my grandma, homie!",
-    "Yeah, keep running!",
+    "Yeah, keep running dumbass!",
     "That all you got, fool?",
     "Watch the paint, asshole!",
+    "Hit the road, dude!",
   ],
 
   // a car blows up
@@ -29,9 +30,9 @@ export const LINES = {
 
   // someone picks up a crate
   pickup: [
-    "Oh shit, look what I found!",
+    "Oh shit, look what I found neighbour!",
     "Christmas came early, baby!",
-    "Now we're talking!",
+    "Now we're talking bitchass!",
   ],
 
   // the biker is sent
@@ -44,20 +45,20 @@ export const LINES = {
   // nitro is used
   nitro: [
     "Eat my dust, bitch!",
-    "Hold on to your ass!",
+    "Hold on to your filthy ass!",
     "Try to keep up, homie!",
   ],
 
   // the police are called
   police: [
     "Hello, police? Yeah, that's him right there!",
-    "Oh shit, here come the cops!",
+    "Oh shit, here come the cops fuckneighbour!",
   ],
 
   // the handcuffs click
   cuff: [
     "Hands where I can see them!",
-    "Stop resisting!",
+    "Stop resisting Droid!",
     "You have the right to shut the fuck up!",
   ],
 
@@ -69,7 +70,7 @@ export const LINES = {
 
   // the match is over
   win: [
-    "This is my hood! Go the fuck home!",
-    "Tell your friends who runs this street!",
+    "This is my hood! Go the fuck home, retard!",
+    "Tell your friends who runs this street, dumbfuck!",
   ],
 };
