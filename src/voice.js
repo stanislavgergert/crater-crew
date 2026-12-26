@@ -14,8 +14,15 @@ const sets = {}; // normal and nsfw, each loaded when it is first needed
 let current = null;
 let lastLine = -PAUSE;
 
-function load(lines) {
-  const clip = (line) => Object.assign(new Audio(new URL(`../voice/${fileFor(line)}`, import.meta.url)), { preload: 'auto', volume: VOLUME });
+function load(ctx, lines) {
+  const clip = (line) => {
+    const loaded = {}; // stays empty when the line is not recorded yet
+    fetch(new URL(`../voice/${fileFor(line)}`, import.meta.url))
+      .then((answer) => answer.arrayBuffer())
+      .then((data) => ctx.decodeAudioData(data))
+      .then((buffer) => { loaded.buffer = buffer; }, () => {});
+    return loaded;
+  };
   return Object.fromEntries(Object.entries(lines).map(([key, list]) => [key, list.map(clip)]));
 }
 
@@ -26,18 +33,24 @@ function lineFor(e) {
   return ['death', 'pickup', 'cuff'].includes(e.type) ? e.type : undefined;
 }
 
-export function speak(events, nsfw) {
-  const clips = sets[nsfw] ??= load(nsfw ? NSFW_LINES : LINES); // on the first frame of a Palm Heat game, so that they are ready in time
+// Through the AudioContext, because iPhones refuse an <audio> element that no tap started.
+export function speak(ctx, events, nsfw) {
+  const clips = sets[nsfw] ??= load(ctx, nsfw ? NSFW_LINES : LINES); // on the first frame of a Palm Heat game, so that they are ready in time
   const keys = events.map(lineFor).filter((key) => clips[key]?.length);
   const key = keys.find((k) => URGENT.includes(k)) ?? keys[0];
   if (!key) return;
-  const speaking = current && !current.paused && !current.ended;
-  if (!URGENT.includes(key) && (speaking || performance.now() - lastLine < PAUSE)) return;
+  if (!URGENT.includes(key) && (current || performance.now() - lastLine < PAUSE)) return;
   hush();
   lastLine = performance.now();
-  current = clips[key][Math.floor(Math.random() * clips[key].length)];
-  current.currentTime = 0;
-  current.play().catch(() => {}); // not recorded yet, or cut off by the next line
+  const { buffer } = clips[key][Math.floor(Math.random() * clips[key].length)];
+  if (!buffer) return;
+  const source = current = new AudioBufferSourceNode(ctx, { buffer });
+  source.onended = () => { if (current === source) current = null; };
+  source.connect(new GainNode(ctx, { gain: VOLUME })).connect(ctx.destination);
+  source.start();
 }
 
-export const hush = () => current?.pause();
+export function hush() {
+  current?.stop();
+  current = null;
+}

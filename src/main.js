@@ -6,6 +6,7 @@ import { CARS, WEAPONS, cleanPick } from './loadout.js';
 import { host, join, cleanCode } from './net.js';
 import { createRenderer } from './render.js';
 import { DT, createGame, snapshot, step } from './sim.js';
+import { createTouch, isTouch } from './touch.js';
 
 const MAX_CATCH_UP = 0.25; // seconds of simulation per wake-up
 const SEND_EVERY = 2; // ticks, so 30 snapshots per second
@@ -29,6 +30,7 @@ let last = performance.now();
 let acc = 0;
 
 // Input. Presses are counted, not flagged, so that each one reaches exactly one tick.
+const SLIDE = 1.6; // px of crosshair for each px of thumb
 const held = new Set();
 const mouse = { x: 0, y: 0 };
 let presses, aim;
@@ -52,8 +54,8 @@ function takeInput() {
   updateAim();
   const target = renderer.toWorld(mouse.x, mouse.y);
   return {
-    mx: on('KeyD', 'ArrowRight') - on('KeyA', 'ArrowLeft'),
-    my: on('KeyS', 'ArrowDown') - on('KeyW', 'ArrowUp'),
+    mx: on('KeyD', 'ArrowRight') - on('KeyA', 'ArrowLeft') + stick.x,
+    my: on('KeyS', 'ArrowDown') - on('KeyW', 'ArrowUp') + stick.y,
     aim,
     tx: target.x,
     ty: target.y,
@@ -250,7 +252,7 @@ function showMainMenu() {
 function showHome(message) {
   $('home-pick').append($('picker'));
   $('start').hidden = $('lobby').hidden = $('home').hidden = $('home-pick').hidden = false;
-  $('main-menu').hidden = $('wait').hidden = $('result').hidden = true;
+  $('main-menu').hidden = $('wait').hidden = $('result').hidden = $('pad').hidden = true;
   $('status').textContent = message;
   $('host').focus();
 }
@@ -289,8 +291,10 @@ function play(newRole) {
   presses = { fire: 0, mine: 0, use: 0 };
   remote = { mx: 0, my: 0, aim: Math.PI, fire: 0, mine: 0, use: 0 };
   held.clear();
+  if (isTouch.matches) Object.assign(mouse, { x: innerWidth / 2, y: innerHeight / 2 });
   if (role === 'host') newGame();
   $('start').hidden = true;
+  $('pad').hidden = false;
   canvas.focus();
 }
 
@@ -397,14 +401,22 @@ addEventListener('keydown', (e) => {
 });
 addEventListener('keyup', (e) => held.delete(e.code));
 addEventListener('blur', () => held.clear());
-addEventListener('mousemove', (e) => { mouse.x = e.clientX; mouse.y = e.clientY; });
-addEventListener('pointerdown', unlock);
+addEventListener('mousemove', (e) => { if (isTouch.matches) return; mouse.x = e.clientX; mouse.y = e.clientY; });
+for (const type of ['pointerdown', 'pointerup']) addEventListener(type, unlock); // a touch counts only when it ends
 canvas.addEventListener('mousedown', (e) => {
   if (!role) return;
   if (e.button === 0) presses.fire++;
   if (e.button === 2) presses.mine++;
 });
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+const stick = createTouch($('pad'), {
+  onSlide(dx, dy) {
+    mouse.x = Math.max(0, Math.min(innerWidth, mouse.x + dx * SLIDE));
+    mouse.y = Math.max(0, Math.min(innerHeight, mouse.y + dy * SLIDE));
+  },
+  onButton(name, down) { if (down) presses[name]++; },
+});
+$('pad-menu').addEventListener('click', openMenu);
 addEventListener('hashchange', readInvite);
 addEventListener('pagehide', () => link?.close());
 

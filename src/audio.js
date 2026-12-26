@@ -44,7 +44,7 @@ export function playEvents(events = [], mode = 'moon', nsfw = false) {
     played[type] = (played[type] ?? 0) + 1;
     if (played[type] <= MAX_SAME) sounds[type]?.(e);
   }
-  if (mode === 'hood') speak(events, nsfw);
+  if (mode === 'hood') speak(ctx, events, nsfw);
 }
 
 const SOUNDS = {

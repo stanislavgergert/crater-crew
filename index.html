@@ -95,6 +95,16 @@
     #result .row { justify-content: center; margin-bottom: 0; }
     #menu { width: min(400px, 100vw - 24px); }
     [data-mode="hood"] #menu { width: min(660px, 100vw - 24px); }
+    #pad { position: fixed; inset: 0; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+    .stick { position: absolute; left: 24px; bottom: 32px; width: 120px; height: 120px; display: grid; place-content: center; border: 2px solid rgb(255 255 255 / .45); border-radius: 50%; background: rgb(0 0 0 / .25); pointer-events: none; }
+    .stick span { width: 52px; height: 52px; border-radius: 50%; background: rgb(255 255 255 / .6); }
+    .presses { position: absolute; right: 8px; bottom: 24px; display: grid; grid-template-columns: 66px 66px; gap: 8px; }
+    .presses button { height: 66px; padding: 0; border: 2px solid rgb(255 255 255 / .45); border-radius: 40px; background: rgb(0 0 0 / .45); color: #fff; font-size: 13px; touch-action: none; }
+    .presses .down { background: rgb(255 255 255 / .4); }
+    .presses .wide { grid-column: 1 / 3; height: 52px; }
+    #pad-menu { position: absolute; top: 8px; }
+    @media (pointer: coarse) { .no-touch { display: none; } }
+    @media not (pointer: coarse) { #pad, .touch { display: none; } }
     @media (max-width: 760px) {
       #main-menu { grid-template: 1fr 1fr / 1fr; }
       #main-menu h1 { top: 3vh; font-size: 36px; }
@@ -109,6 +119,16 @@
 </head>
 <body>
   <canvas id="game" tabindex="-1" aria-label="Game arena"></canvas>
+
+  <div id="pad" hidden>
+    <div class="stick"><span></span></div>
+    <div class="presses">
+      <button class="wide" type="button" data-press="use">Power-up</button>
+      <button type="button" data-press="fire">Fire</button>
+      <button type="button" data-press="mine"><span data-only="moon">Mine</span><span data-only="hood">Grenade</span></button>
+    </div>
+    <button id="pad-menu" type="button" data-tap>Menu</button>
+  </div>
 
   <main id="start">
     <div id="main-menu">
@@ -157,7 +177,14 @@
           <button id="cancel" type="button">Cancel</button>
         </div>
 
-        <dl aria-label="Controls">
+        <dl class="touch" aria-label="Controls">
+          <dt>Left thumb</dt><dd>Drive</dd>
+          <dt>Right thumb</dt><dd>Slide to aim, also while on a button</dd>
+          <dt>Fire</dt><dd>Shots bounce off walls</dd>
+          <dt>Power-up</dt><dd>Use what you got from a glowing crate, or else a <span data-only="moon">mine</span><span data-only="hood">grenade</span></dd>
+          <dt>Tip</dt><dd>Hold your phone sideways</dd>
+        </dl>
+        <dl class="no-touch" aria-label="Controls">
           <dt>W A S D</dt><dd>Drive (arrow keys work too)</dd>
           <dt>Mouse</dt><dd>Aim</dd>
           <dt>Left click</dt><dd>Fire. Shots bounce off walls</dd>
