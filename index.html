@@ -63,14 +63,15 @@
     p { margin: 8px 0; }
     .dim { color: var(--dim); }
     #status { min-height: 48px; color: var(--accent); }
-    button, input[type="text"] { font: inherit; min-height: 44px; padding: 8px 16px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); }
-    button { cursor: pointer; font-weight: 600; }
-    button:hover { border-color: var(--accent); }
+    button, .button, input[type="text"] { font: inherit; min-height: 44px; padding: 8px 16px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); }
+    button, .button { cursor: pointer; font-weight: 600; }
+    .button { display: inline-block; text-decoration: none; }
+    button:hover, .button:hover { border-color: var(--accent); }
     .primary { background: var(--orange); border-color: var(--orange); color: #231000; }
     .primary:hover { background: #ffb37a; }
     :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
     #host { width: 100%; }
-    #back { margin-bottom: 16px; }
+    #main-menu .button { position: absolute; top: 16px; left: 16px; }
     .row { display: flex; gap: 8px; margin: 8px 0 16px; }
     .row input { flex: 1; min-width: 0; }
     #code { text-transform: uppercase; letter-spacing: 3px; }
@@ -81,7 +82,8 @@
     dd { margin: 0; color: var(--dim); }
     dialog, #result { border: 1px solid var(--line); border-radius: 12px; background: var(--panel); color: var(--ink); padding: 24px; }
     dialog::backdrop { background: rgb(5 8 18 / .6); }
-    dialog .row button { flex: 1; }
+    dialog .row { flex-wrap: wrap; }
+    dialog .row > * { flex: 1; text-align: center; white-space: nowrap; }
     #result { position: fixed; left: 50%; bottom: 32px; transform: translateX(-50%); text-align: center; max-width: calc(100vw - 32px); }
     .sr-only { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
     #result .row { justify-content: center; margin-bottom: 0; }
@@ -90,6 +92,7 @@
     @media (max-width: 760px) {
       #main-menu { grid-template: 1fr 1fr / 1fr; }
       #main-menu h1 { top: 3vh; font-size: 36px; }
+      #main-menu .button { top: auto; bottom: 16px; }
       .card { padding-top: 48px; }
       [data-mode="hood"] #lobby { grid-template-columns: 1fr; }
     }
@@ -104,6 +107,7 @@
   <main id="start">
     <div id="main-menu">
       <h1>Crater Crew</h1>
+      <a class="button" href="/">Main menu</a>
       <button id="moon" class="card" type="button">
         <span><strong>Iron Meadow</strong> Modern tanks, ricochets and mines on a muddy battlefield.</span>
       </button>
@@ -127,7 +131,10 @@
               <button id="join" type="submit">Join</button>
             </div>
           </form>
-          <button id="back" type="button">Back to modes</button>
+          <div class="row">
+            <button id="back" type="button">Back to modes</button>
+            <a class="button" href="/">Main menu</a>
+          </div>
         </div>
 
         <div id="wait" hidden>
@@ -180,6 +187,7 @@
     <div class="row">
       <button id="resume" class="primary" type="button" autofocus>Resume</button>
       <button id="leave" type="button">Leave the match</button>
+      <a class="button" href="/">Main menu</a>
     </div>
     <label><input id="mute" type="checkbox"> Mute sound</label>
     <div data-only="hood">
