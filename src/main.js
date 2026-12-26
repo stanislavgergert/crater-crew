@@ -138,6 +138,7 @@ function blend(a, b, t) {
     tanks: move(a.tanks, b.tanks, (o, next) => ({ body: mixAngle(o.body, next.body), aim: mixAngle(o.aim, next.aim) })),
     shells: move(a.shells, b.shells),
     mines: move(a.mines, b.mines),
+    chasers: move(a.chasers, b.chasers, (o, next) => ({ body: mixAngle(o.body, next.body) })),
   };
 }
 

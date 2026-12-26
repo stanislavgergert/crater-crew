@@ -44,7 +44,7 @@ export function playEvents(events = [], mode = 'moon') {
     played[type] = (played[type] ?? 0) + 1;
     if (played[type] <= MAX_SAME) sounds[type]?.(e);
   }
-  speak(events, mode);
+  if (mode === 'hood') speak(events);
 }
 
 const SOUNDS = {
@@ -80,6 +80,10 @@ const STRIKES = {
   gunship() { tone('sawtooth', 74, 68, 2.6, 0.3, 0, 0.8); tone('sawtooth', 79, 72, 2.6, 0.25, 0, 0.8); },
   artillery() { noise(0.25, 700, 90, 0.5); tone('sine', 2600, 480, 1.1, 0.3, 0.1, 0.5); },
   emp() { tone('sine', 160, 1900, 0.8, 0.3, 0, 0.6); },
+  biker() { for (let i = 0; i < 3; i++) tone('sawtooth', 70 + i * 25, 190 + i * 45, 0.45, 0.35, i * 0.42, 0.05); noise(1.3, 500, 1500, 0.3, 0, 0.3); },
+  nitro() { noise(1.6, 1200, 6500, 0.6, 0, 0.12); tone('sawtooth', 90, 420, 1.3, 0.3, 0, 0.1); },
+  police() { for (let i = 0; i < 6; i++) tone('triangle', i % 2 ? 1250 : 620, i % 2 ? 620 : 1250, 0.5, 0.28, i * 0.45, 0.04); },
+  helicopter() { for (let i = 0; i < 38; i++) noise(0.07, 420, 90, 0.75, i * 0.085, 0.015); },
 };
 
 const GUNSHOTS = {
@@ -94,6 +98,7 @@ const HOOD_SOUNDS = {
   bounce() { noise(0.03, 7500, 3000, 0.25); tone('sine', 2700, 950, 0.17, 0.15); },
   pop() { noise(0.05, 3400, 800, 0.25); },
   phase: jingle,
+  cuff() { [0, 0.09, 0.22, 0.31].forEach((at) => { noise(0.03, 9000, 5000, 0.5, at); tone('square', 3100, 2300, 0.03, 0.12, at); }); },
   mine() { tone('square', 1900, 1900, 0.02, 0.15); noise(0.18, 700, 2600, 0.55, 0.04); }, // pin, then the throw
   boom() { noise(0.1, 6500, 1400, 0.5); noise(0.9, 1400, 50, 1); tone('sine', 95, 28, 0.7, 0.9); noise(0.3, 2800, 600, 0.14, 0.28); },
   death() { // crunch, bent metal, falling glass

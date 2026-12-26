@@ -4,7 +4,9 @@ import {
   HOOD_SKIN, buildHood, drawGrenade, drawHoodCar, drawSkids, drawTracer, drawWreck,
 } from './render-hood.js';
 import { FIELD_SKIN, buildField } from './render-field.js';
-import { POWER_COLORS, drawDrop, drawNuke, drawPlane, drawStun, drawTarget } from './render-powers.js';
+import {
+  POWER_COLORS, drawBiker, drawCuffs, drawDrop, drawHelicopter, drawNitro, drawNuke, drawPlane, drawPolice, drawStun, drawTarget,
+} from './render-powers.js';
 import { drawFieldMine, drawFieldShell, drawFieldTank, drawFieldWreck, drawTreads } from './tanks.js';
 
 const WALL_H = 0.24; // visible height of walls and crates, in tiles; more would hide a tank parked behind one
@@ -326,6 +328,17 @@ export function createRenderer(canvas) {
     text(`Round ${round + 1}  ·  ${arenaName}`, W / 2, y, 0.56, '#ffffff', 'center', 9);
   }
 
+  // Hovers over the last hit, the centre of its circle, and turns to the next one.
+  function drawHelicopters(impacts) {
+    const hits = impacts.filter(i => i.power === 'helicopter');
+    for (const owner of new Set(hits.map(i => i.owner))) {
+      const own = hits.filter(i => i.owner === owner), next = own[0], last = own.at(-1);
+      const angle = own.length > 1 ? Math.atan2(next.y - last.y, next.x - last.x) : 0;
+      const away = Math.max(0, last.fuse - 2.6) * 7;
+      drawHelicopter(ctx, last.x - away, last.y - away * 0.4, next.fuse < 0.07 ? next : null, angle, Math.min(1, last.fuse * 3), reduced.matches ? 0 : time);
+    }
+  }
+
   function drawHeldPower(tank, mouse) {
     const { radius, name } = POWERS[tank.power];
     if (Number.isFinite(mouse?.x) && Number.isFinite(mouse?.y)) {
@@ -373,7 +386,7 @@ export function createRenderer(canvas) {
   // ---------- frame ----------
 
   function draw(view, dt) {
-    const { grid = [], tanks = [], shells = [], mines = [], drops = [], impacts = [], events = [], phase = '', phaseT = 0, round = 0 } = view;
+    const { grid = [], tanks = [], shells = [], mines = [], drops = [], impacts = [], chasers = [], events = [], phase = '', phaseT = 0, round = 0 } = view;
     resize();
     hood = view.mode === 'hood';
     skin = hood ? HOOD_SKIN : FIELD_SKIN;
@@ -421,9 +434,15 @@ export function createRenderer(canvas) {
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.drawImage(walls, 0, r * s, W * s, strip, sx, sy + r * s - wallPx, W * s, strip);
       ctx.setTransform(s, 0, 0, s, sx, sy);
+      for (const c of chasers) {
+        if (rowOf(c) !== r) continue;
+        (c.power === 'biker' ? drawBiker : drawPolice)(ctx, c, ownerColor(c, tanks), reduced.matches ? 0 : time);
+        coverBumpers(c, r, sx, sy);
+      }
       for (const t of standing) {
         if (rowOf(t) !== r) continue;
         if (hood) {
+          if (t.boost > 0) drawNitro(ctx, t, reduced.matches ? 0 : time);
           drawHoodCar(ctx, t, tanks.indexOf(t), time, motion.get(t.id).moving);
           coverBumpers(t, r, sx, sy);
         } else drawFieldTank(ctx, t, tanks.indexOf(t), time, motion.get(t.id).moving);
@@ -437,11 +456,12 @@ export function createRenderer(canvas) {
     // Grenades start inside the thrower's car and pass through cars, so they go on top.
     if (hood) for (const m of mines) drawGrenade(ctx, m, motion.get(m.id), isLit(m), ownerColor(m, tanks));
     for (const d of drops) drawDrop(ctx, d, reduced.matches ? 0 : time);
-    for (const t of alive) if (t.stun > 0) drawStun(ctx, t, reduced.matches ? 0 : time);
+    for (const t of alive) if (t.stun > 0) (hood ? drawCuffs : drawStun)(ctx, t, reduced.matches ? 0 : time);
     if (phase === 'play') {
       for (const i of impacts) drawTarget(ctx, i, POWER_COLORS[i.power], Math.max(0, Math.min(1, 1 - i.fuse / POWERS[i.power].delay)));
     }
     drawParticles();
+    if (phase === 'play') drawHelicopters(impacts);
     if (nuked) drawNuke(ctx, phaseT, nuked, reduced.matches);
 
     ctx.setTransform(s, 0, 0, s, ox, oy); // the overlay does not shake

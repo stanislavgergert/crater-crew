@@ -12,13 +12,20 @@ const EXPLOSIVES = {
   hood: { speed: 7, fuse: 1.6, proximity: false },
 };
 const TURN = 9, MAX_MINES = 2, ARM_TIME = 1, TRIGGER_R = 1, MINE_R = 0.25, GRENADE_DRAG = 1.2;
-// Power-ups, the same in both modes. radius: tiles. delay: warning before the first hit. gap: seconds between hits.
+// Power-ups of Iron Meadow, then those of Palm Heat. radius: tiles. delay: warning before the first hit. gap: seconds between hits.
 export const POWERS = {
   airstrike: { name: 'Airstrike', radius: 1.3, delay: 1, gap: 0.15 },
   gunship: { name: 'Gunship', radius: 0.6, delay: 1, gap: 0.04 },
   artillery: { name: 'Artillery', radius: 2.7, delay: 1.2, gap: 0 },
   emp: { name: 'EMP', radius: 2.7, delay: 0.8, gap: 0 },
+  // Every car outruns the biker; the police car catches the two slower ones. reach: how close is close enough.
+  biker: { hood: true, name: 'Biker', speed: 5.2, reach: 1.1 },
+  nitro: { hood: true, name: 'Nitro' },
+  police: { hood: true, name: 'Police', speed: 5.8, reach: 0.9 },
+  helicopter: { hood: true, name: 'Helicopter', radius: 0.6, delay: 1.2, gap: 0.07 },
 };
+export const powersOf = mode => Object.keys(POWERS).filter(power => !POWERS[power].hood === (mode !== 'hood'));
+const CHASE_TIME = 8, CHASER_R = 0.35, NITRO_TIME = 3, NITRO_BOOST = 1.7;
 const FIRST_DROP = 5, DROP_MIN = 8, DROP_MAX = 12, MAX_DROPS = 2, PICKUP_R = 0.75, STUN = 2;
 const PHASE_TIME = 2.5, DRAW_WINDOW = 1;
 // Steps per tick: two rifle bullets meeting head-on close 0.1 per step, half the 0.2 they collide at.
@@ -64,7 +71,7 @@ export function fits(grid, x, y) {
 
 // t.vx and t.vy are in tiles per tick, which keeps Iron Meadow positions exact to the last bit.
 function drive(state, t, mx, my) {
-  const { speed, grip } = CARS[t.car] ?? TANK, follow = Math.min(1, grip * DT);
+  const { speed: top, grip } = CARS[t.car] ?? TANK, speed = t.boost > 0 ? top * NITRO_BOOST : top, follow = Math.min(1, grip * DT);
   const len = Math.hypot(mx, my), k = len < 0.01 ? 0 : (speed * DT) / Math.max(1, len);
   if (k) {
     const swing = wrap(Math.atan2(my, mx) - t.body);
@@ -160,12 +167,14 @@ function moveShells(state) {
       const other = state.shells.find((o, j) => j > i && !o.dead && near(s, o, 2 * SHELL_R));
       // Bullets outrun a thrown grenade, so hitting your own would punish throw-then-shoot.
       const mine = state.mines.find(m => !m.dead && (state.mode !== 'hood' || m.owner !== s.owner) && near(s, m, MINE_R + SHELL_R));
+      const chaser = state.chasers.find(c => !c.dead && c.owner !== s.owner && near(s, c, CHASER_R + SHELL_R));
       const tank = state.tanks.find(t => t.alive && (s.bounces || t.id !== s.owner) && near(s, t, TANK_R + SHELL_R));
-      if (!other && !mine && !tank) return;
+      if (!other && !mine && !chaser && !tank) return;
       pop(s);
       if (other) pop(other);
       else if (mine) explode(state, mine);
-      else kill(state, tank);
+      else if (tank) kill(state, tank);
+      else if (chaser.power === 'biker') detonate(state, chaser);
     });
     state.shells = state.shells.filter(s => !s.dead);
   }
@@ -187,6 +196,8 @@ function explode(state, mine) {
   mine.dead = true;
   blast(state, mine, BLAST_R);
 }
+
+const detonate = explode; // a biker goes off exactly like a grenade
 
 function blast(state, at, radius) {
   emit(state, 'boom', at.x, at.y, { radius });
@@ -221,16 +232,32 @@ function updateMines(state) {
 const inside = (v, max) => Math.max(0, Math.min(max, v));
 export const clampTarget = ({ x, y }) => ({ x: inside(x, W), y: inside(y, H) });
 
-// Where a strike lands. Rows and lines run along the aim, through the target.
+// Where a strike lands. Rows and lines run along the aim, through the target. Power-ups that need no aim give none.
 export function strikePoints(power, aim, target) {
   const along = d => ({ x: target.x + Math.cos(aim) * d, y: target.y + Math.sin(aim) * d });
   if (power === 'airstrike') return [-2.2, 0, 2.2].map(along);
-  if (power !== 'gunship') return [target];
-  return Array.from({ length: 69 }, (_, i) => along((i - 34) * 0.8)).filter(p => p.x >= 0 && p.x <= W && p.y >= 0 && p.y <= H);
+  if (['biker', 'nitro', 'police'].includes(power)) return [];
+  if (!['gunship', 'helicopter'].includes(power)) return [target];
+  const points = power === 'gunship' ? Array.from({ length: 69 }, (_, i) => along((i - 34) * 0.8)) : circle(target);
+  return points.filter(p => p.x >= 0 && p.x <= W && p.y >= 0 && p.y <= H);
+}
+
+// One full round at the rim, then closing in on the centre, which comes last.
+function circle({ x, y }) {
+  const points = [];
+  for (let r = 2.1, a = 0; r > 0.3;) {
+    points.push({ x: x + Math.cos(a) * r, y: y + Math.sin(a) * r });
+    const turn = 0.85 / r;
+    a += turn;
+    if (a > 2 * Math.PI) r -= turn * 0.8 / (2 * Math.PI);
+  }
+  return [...points, { x, y }];
 }
 
 function callStrike(state, t, target) {
-  const { power } = t, { radius, delay, gap } = POWERS[power];
+  const { power } = t, { radius, delay, gap, speed } = POWERS[power];
+  if (power === 'nitro') t.boost = NITRO_TIME;
+  if (speed) state.chasers.push({ id: state.nextId++, power, x: t.x, y: t.y, body: t.body, fuse: CHASE_TIME, owner: t.id });
   strikePoints(power, t.aim, target).forEach((p, i) => state.impacts.push({ ...p, power, radius, fuse: delay + i * gap, owner: t.id }));
   emit(state, 'strike', target.x, target.y, { power, kind: t.kind, angle: t.aim });
   t.power = null;
@@ -250,13 +277,46 @@ function updateImpacts(state) {
   state.impacts = state.impacts.filter(i => i.fuse > 0);
 }
 
-// Centres of all floor tiles that can be driven to from p.
+// One tick of driving to the target, tile by tile around the buildings.
+function chase(grid, c, target, speed) {
+  const here = reachable(grid, target).find(p => Math.floor(p.x) === Math.floor(c.x) && Math.floor(p.y) === Math.floor(c.y));
+  if (!here) return; // no way through
+  const goal = here.via ?? target, dx = goal.x - c.x, dy = goal.y - c.y, d = Math.hypot(dx, dy);
+  if (!d) return;
+  const move = Math.min(speed * DT, d);
+  c.x += dx / d * move;
+  c.y += dy / d * move;
+  c.body = wrap(c.body + Math.max(-TURN * DT, Math.min(TURN * DT, wrap(Math.atan2(dy, dx) - c.body))));
+}
+
+function updateChasers(state) {
+  for (const c of state.chasers) {
+    if (c.dead) continue;
+    c.fuse -= DT;
+    const { speed, reach } = POWERS[c.power], target = state.tanks.find(t => t.id !== c.owner);
+    const caught = !c.busy && target.alive && near(c, target, reach);
+    if (c.power === 'biker' && (caught || c.fuse <= 0)) detonate(state, c);
+    else if (caught) {
+      c.busy = true; // the police car stays until the handcuffs come off
+      c.fuse = target.stun = STUN;
+      emit(state, 'cuff', target.x, target.y, { kind: target.kind });
+    } else if (c.fuse <= 0) {
+      c.dead = true;
+      emit(state, 'pop', c.x, c.y);
+    } else if (!c.busy && target.alive) chase(state.grid, c, target, speed);
+  }
+  state.chasers = state.chasers.filter(c => !c.dead);
+}
+
+// Centres of all floor tiles that can be driven to from p. via: the next tile on the way back to p.
 function reachable(grid, p) {
   const found = [{ x: Math.floor(p.x) + 0.5, y: Math.floor(p.y) + 0.5 }], key = q => q.y * W + q.x;
   const seen = new Set(found.map(key));
   for (const { x, y } of found) {
-    for (const q of [{ x: x + 1, y }, { x: x - 1, y }, { x, y: y + 1 }, { x, y: y - 1 }]) {
-      if (cell(grid, q.x, q.y) !== '.' || seen.has(key(q))) continue;
+    for (const [i, j] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+      const q = { x: x + i, y: y + j, via: { x, y } };
+      // A diagonal needs both its neighbours free, so nobody cuts a corner.
+      if ([[q.x, q.y], [q.x, y], [x, q.y]].some(([a, b]) => cell(grid, a, b) !== '.') || seen.has(key(q))) continue;
       seen.add(key(q));
       found.push(q);
     }
@@ -271,8 +331,8 @@ function updateDrops(state) {
     state.dropT = DROP_MIN + (DROP_MAX - DROP_MIN) * random(state) / 2 ** 32;
     const spots = reachable(state.grid, alive[0]).filter(p => ![...alive, ...state.drops].some(o => near(p, o, 3)));
     if (state.drops.length < MAX_DROPS && spots.length) {
-      const powers = Object.keys(POWERS), spot = spots[random(state) % spots.length];
-      state.drops.push({ id: state.nextId++, ...spot, power: powers[random(state) % powers.length] });
+      const powers = powersOf(state.mode), spot = spots[random(state) % spots.length];
+      state.drops.push({ id: state.nextId++, x: spot.x, y: spot.y, power: powers[random(state) % powers.length] });
       emit(state, 'drop', spot.x, spot.y);
     }
   }
@@ -302,6 +362,7 @@ function loadRound(state) {
   state.mines = [];
   state.drops = [];
   state.impacts = [];
+  state.chasers = [];
   state.dropT = FIRST_DROP;
   state.grid = map.map(row => row.replace(/[12]/g, '.'));
   state.tanks = ['p1', 'p2'].map((kind, i) => {
@@ -311,7 +372,7 @@ function loadRound(state) {
     const { car, weapon } = state.mode === 'hood' ? cleanPick(state.picks?.[i]) : { car: null, weapon: null };
     return {
       id: state.nextId++, kind, car, weapon, x: x + 0.5, y: y + 0.5, vx: 0, vy: 0, body: facing, aim: facing,
-      alive: true, reload: 0, burst: 0, gap: 0, power: null, stun: 0,
+      alive: true, reload: 0, burst: 0, gap: 0, power: null, stun: 0, boost: 0,
     };
   });
 }
@@ -359,10 +420,15 @@ export function step(state, inputs) {
     if (!t.alive) return;
     const input = clean(inputs?.[i], t);
     t.aim = input.aim;
+    if (state.mode === 'hood' && t.stun > 0) { // hands in cuffs
+      input.fire = input.mine = input.use = false;
+      t.burst = 0;
+    }
     updateGun(state, t, input.fire);
     const strike = input.use && t.power;
     if (strike) callStrike(state, t, input.target);
     if (input.mine || (input.use && !strike)) layMine(state, t);
+    t.boost = Math.max(0, t.boost - DT);
     if (t.stun > 0) {
       t.stun = Math.max(0, t.stun - DT);
       t.vx = t.vy = 0;
@@ -371,6 +437,7 @@ export function step(state, inputs) {
   moveShells(state);
   updateMines(state);
   updateImpacts(state);
+  updateChasers(state);
   updateDrops(state);
 
   if (state.drawT > EPS) return;
@@ -387,11 +454,12 @@ export function snapshot(state) {
     ...pick(state, 'tick', 'phase', 'phaseT', 'round', 'arenaName', 'winner', 'mode'),
     scores: [...state.scores],
     grid: [...state.grid],
-    tanks: state.tanks.map(t => pick(t, 'id', 'kind', 'x', 'y', 'body', 'aim', 'alive', 'car', 'weapon', 'power', 'stun')),
+    tanks: state.tanks.map(t => pick(t, 'id', 'kind', 'x', 'y', 'body', 'aim', 'alive', 'car', 'weapon', 'power', 'stun', 'boost')),
     shells: state.shells.map(s => pick(s, 'id', 'x', 'y', 'vx', 'vy', 'owner')),
     mines: state.mines.map(m => pick(m, 'id', 'x', 'y', 'vx', 'vy', 'fuse', 'owner')),
     drops: state.drops.map(d => pick(d, 'id', 'x', 'y', 'power')),
     impacts: state.impacts.map(i => pick(i, 'x', 'y', 'power', 'radius', 'fuse', 'owner')),
+    chasers: state.chasers.map(c => pick(c, 'id', 'x', 'y', 'body', 'power', 'owner')),
     events: state.events.map(e => pick(e, ...Object.keys(e))),
   };
 }

@@ -10,10 +10,11 @@ const JUNK = [undefined, null, 0, 'x', true, [], {}, [[]], { length: 2 }];
 const moon = () => ({
   mode: 'moon', tick: 4, phase: 'play', phaseT: 0.1, round: 0, arenaName: 'Test', winner: null, scores: [0, 0],
   grid: Array(15).fill('.'.repeat(22)),
-  tanks: ['p1', 'p2'].map((kind, i) => ({ id: i, kind, x: 1, y: 1, body: 0, aim: 0, alive: true, car: null, weapon: null, power: null, stun: 0 })),
+  tanks: ['p1', 'p2'].map((kind, i) => ({ id: i, kind, x: 1, y: 1, body: 0, aim: 0, alive: true, car: null, weapon: null, power: null, stun: 0, boost: 0 })),
   shells: [{ id: 3, x: 1, y: 1, vx: 1, vy: 0, owner: 0 }],
   mines: [{ id: 4, x: 1, y: 1, vx: 0, vy: 0, fuse: 2, owner: 0 }],
   drops: [{ id: 5, x: 2.5, y: 2.5, power: 'emp' }],
+  chasers: [{ id: 6, x: 1, y: 1, body: 0, power: 'police', owner: 0 }],
   impacts: [{ x: 1, y: 1, power: 'artillery', radius: 2.7, fuse: 1, owner: 0 }],
   events: [{ type: 'fire', x: 1, y: 1, weapon: null }, { type: 'boom', x: 1, y: 1, radius: 1.8 }, { type: 'phase', x: 0, y: 0, phase: 'play' }],
 });
@@ -90,6 +91,9 @@ test('parseSnapshot rejects hostile values', () => {
     'event weapon': (s) => { s.events[0].weapon = '__proto__'; },
     'held power-up': (s) => { s.tanks[0].power = 'constructor'; },
     stun: (s) => { delete s.tanks[0].stun; },
+    boost: (s) => { s.tanks[0].boost = null; },
+    'chaser type': (s) => { s.chasers[0].power = 'nitro'; },
+    'no chasers, as in version 4': (s) => { delete s.chasers; },
     'crate type': (s) => { s.drops[0].power = 'nuke'; },
     'negative radius': (s) => { s.impacts[0].radius = -1; },
     'no strikes, as in version 3': (s) => { delete s.impacts; },

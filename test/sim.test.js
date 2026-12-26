@@ -182,8 +182,8 @@ test('snapshot has only the contract fields', () => {
   const g = play(level('1', '', '', '2'));
   run(g, 1, [{ aim: 1.23456, fire: true, mine: true }]);
   const s = snapshot(g);
-  assert.deepEqual(Object.keys(s).sort(), ['arenaName', 'drops', 'events', 'grid', 'impacts', 'mines', 'mode', 'phase', 'phaseT', 'round', 'scores', 'shells', 'tanks', 'tick', 'winner']);
-  assert.deepEqual(Object.keys(s.tanks[0]), ['id', 'kind', 'x', 'y', 'body', 'aim', 'alive', 'car', 'weapon', 'power', 'stun']);
+  assert.deepEqual(Object.keys(s).sort(), ['arenaName', 'chasers', 'drops', 'events', 'grid', 'impacts', 'mines', 'mode', 'phase', 'phaseT', 'round', 'scores', 'shells', 'tanks', 'tick', 'winner']);
+  assert.deepEqual(Object.keys(s.tanks[0]), ['id', 'kind', 'x', 'y', 'body', 'aim', 'alive', 'car', 'weapon', 'power', 'stun', 'boost']);
   assert.deepEqual(Object.keys(s.shells[0]), ['id', 'x', 'y', 'vx', 'vy', 'owner']);
   assert.deepEqual(Object.keys(s.mines[0]), ['id', 'x', 'y', 'vx', 'vy', 'fuse', 'owner']);
   assert.deepEqual([s.mode, s.tanks[0].car, s.tanks[0].weapon, s.mines[0].vx, s.events[0].weapon], ['moon', null, null, 0, null]);

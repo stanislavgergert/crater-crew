@@ -2,7 +2,7 @@
 import { H, W } from './sim.js';
 
 const TAU = Math.PI * 2;
-export const POWER_COLORS = { airstrike: '#ff6a3d', gunship: '#ffc53d', artillery: '#ff4545', emp: '#6fe0ff' };
+export const POWER_COLORS = { airstrike: '#ff6a3d', gunship: '#ffc53d', artillery: '#ff4545', emp: '#6fe0ff', biker: '#ff6a3d', nitro: '#5fe6ff', police: '#86a0ff', helicopter: '#ffc53d' };
 
 function disc(ctx, x, y, r) {
   ctx.beginPath();
@@ -10,12 +10,34 @@ function disc(ctx, x, y, r) {
   ctx.fill();
 }
 
+function outline(ctx, points, width) {
+  ctx.lineWidth = width;
+  ctx.strokeStyle = ctx.fillStyle;
+  ctx.beginPath();
+  for (const [x, y] of points) ctx.lineTo(x, y);
+  ctx.stroke();
+}
+
 // Each power has its own shape, so colour is not the only hint.
 function drawIcon(ctx, power) {
   if (power === 'airstrike') for (const x of [-0.17, 0, 0.17]) disc(ctx, x, 0, 0.075);
   else if (power === 'gunship') ctx.fillRect(-0.24, -0.05, 0.48, 0.1);
   else if (power === 'artillery') disc(ctx, 0, 0, 0.18);
-  else {
+  else if (power === 'biker') { // two wheels and a frame
+    disc(ctx, -0.17, 0.08, 0.1);
+    disc(ctx, 0.17, 0.08, 0.1);
+    outline(ctx, [[-0.17, 0.08], [-0.02, -0.08], [0.1, -0.08], [0.17, 0.08]], 0.06);
+    outline(ctx, [[0.1, -0.08], [0.05, -0.19]], 0.06);
+  } else if (power === 'nitro') for (const x of [-0.17, 0, 0.17]) outline(ctx, [[x - 0.06, -0.17], [x + 0.06, 0], [x - 0.06, 0.17]], 0.07);
+  else if (power === 'police') {
+    ctx.beginPath();
+    for (let i = 0; i < 10; i++) ctx.lineTo(Math.sin(i * TAU / 10) * (i % 2 ? 0.1 : 0.25), -Math.cos(i * TAU / 10) * (i % 2 ? 0.1 : 0.25));
+    ctx.fill();
+  } else if (power === 'helicopter') {
+    outline(ctx, [[-0.2, -0.2], [0.2, 0.2]], 0.05);
+    outline(ctx, [[-0.2, 0.2], [0.2, -0.2]], 0.05);
+    disc(ctx, 0, 0, 0.11);
+  } else {
     ctx.beginPath();
     for (const [x, y] of [[0.05, -0.24], [-0.15, 0.04], [-0.01, 0.04], [-0.05, 0.24], [0.15, -0.05], [0.01, -0.05]]) ctx.lineTo(x, y);
     ctx.fill();
@@ -97,6 +119,122 @@ export function drawStun(ctx, { x, y }, time) {
     ctx.stroke();
   }
   ctx.restore();
+}
+
+// Runs draw() with the origin at (x, y), turned by angle.
+function place(ctx, x, y, angle, draw) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(angle);
+  draw();
+  ctx.restore();
+}
+function box(ctx, x, y, w, h, r, color) {
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.roundRect(x, y, w, h, r);
+  ctx.fill();
+}
+
+// color: the player who sent them.
+export function drawBiker(ctx, { x, y, body }, color, time) {
+  place(ctx, x + 0.09, y + 0.09, body, () => box(ctx, -0.42, -0.13, 0.84, 0.26, 0.12, 'rgba(28,10,40,.45)'));
+  place(ctx, x, y, body, () => {
+    for (const wx of [-0.43, 0.2]) box(ctx, wx, -0.055, 0.23, 0.11, 0.05, '#15131a');
+    box(ctx, -0.3, -0.08, 0.55, 0.16, 0.07, color);
+    box(ctx, 0.15, -0.21, 0.05, 0.42, 0.02, '#d8d3dc'); // handlebar
+    box(ctx, -0.2, -0.15, 0.22, 0.3, 0.09, '#2b2733'); // rider
+    for (const side of [-1, 1]) {
+      ctx.fillStyle = '#2b2733';
+      outline(ctx, [[-0.06, side * 0.12], [0.16, side * 0.17]], 0.07);
+    }
+    for (const dy of [-0.09, -0.03, 0.03]) box(ctx, -0.27, dy, 0.14, 0.05, 0.02, '#d9352b'); // dynamite on his back
+    ctx.fillStyle = '#f4f0e6';
+    disc(ctx, 0.0, 0, 0.1);
+    box(ctx, 0.03, -0.06, 0.05, 0.12, 0.02, '#15131a');
+    ctx.fillStyle = Math.sin(time * 30) > 0 ? '#fff3b0' : '#ff8a2a'; // burning fuse
+    disc(ctx, -0.32, 0, 0.055);
+  });
+}
+
+export function drawPolice(ctx, { x, y, body }, color, time) {
+  const blink = Math.sin(time * 16) > 0;
+  ctx.save();
+  ctx.globalAlpha = 0.22;
+  ctx.fillStyle = blink ? '#ff3040' : '#3f6bff';
+  disc(ctx, x, y, 0.95);
+  ctx.restore();
+  place(ctx, x + 0.12, y + 0.1, body, () => box(ctx, -0.55, -0.28, 1.1, 0.56, 0.14, 'rgba(28,10,40,.45)'));
+  place(ctx, x, y, body, () => {
+    for (const wx of [-0.45, 0.24]) box(ctx, wx, -0.32, 0.21, 0.64, 0.03, '#15131a');
+    box(ctx, -0.56, -0.28, 1.12, 0.56, 0.12, '#17181f');
+    box(ctx, -0.26, -0.28, 0.46, 0.56, 0.03, '#f2f2f4'); // white doors
+    box(ctx, -0.36, -0.21, 0.62, 0.42, 0.08, '#28304a'); // glass
+    box(ctx, -0.22, -0.19, 0.32, 0.38, 0.05, '#f2f2f4'); // roof
+    box(ctx, -0.09, -0.19, 0.1, 0.19, 0.02, blink ? '#ff3040' : '#5a1420');
+    box(ctx, -0.09, 0, 0.1, 0.19, 0.02, blink ? '#1a2660' : '#4f7bff');
+    for (const side of [-1, 1]) box(ctx, 0.5, side * 0.19 - 0.04, 0.05, 0.08, 0.02, '#fff6cf');
+    box(ctx, -0.55, -0.12, 0.05, 0.24, 0.01, color); // number plate in the colour of the caller
+  });
+}
+
+// aim: where it shoots, or null. fade: 0 to 1.
+export function drawHelicopter(ctx, x, y, aim, angle, fade, time) {
+  const hull = (color, glass) => {
+    box(ctx, -1.5, -0.07, 1.2, 0.14, 0.05, color); // tail
+    box(ctx, -1.58, -0.26, 0.16, 0.52, 0.04, color);
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 0.66, 0.36, 0, 0, TAU);
+    ctx.fill();
+    if (glass) box(ctx, 0.24, -0.2, 0.3, 0.4, 0.14, glass);
+  };
+  ctx.save();
+  ctx.globalAlpha = fade * 0.35;
+  place(ctx, x + 0.7, y + 0.8, angle, () => hull('#05070a'));
+  ctx.globalAlpha = fade;
+  if (aim) {
+    ctx.fillStyle = '#ffe9a0';
+    outline(ctx, [[x + Math.cos(angle) * 0.6, y + Math.sin(angle) * 0.6], [aim.x, aim.y]], 0.06);
+  }
+  place(ctx, x, y, angle, () => {
+    hull('#1d2a4d', '#9fd0ff');
+    box(ctx, -0.42, -0.36, 0.3, 0.72, 0.04, '#f2f2f4');
+    ctx.fillStyle = Math.sin(time * 16) > 0 ? '#ff3040' : '#4f7bff';
+    disc(ctx, -0.62, 0, 0.09);
+  });
+  ctx.globalAlpha = fade * 0.18;
+  ctx.fillStyle = '#e8eefc';
+  disc(ctx, x, y, 1.25);
+  ctx.globalAlpha = fade * 0.8;
+  for (let i = 0; i < 2; i++) place(ctx, x, y, time * 23 + i * TAU / 4, () => box(ctx, -1.25, -0.035, 2.5, 0.07, 0.03, '#15131a'));
+  ctx.restore();
+}
+
+export function drawNitro(ctx, { x, y, body }, time) {
+  place(ctx, x, y, body, () => {
+    for (const side of [-0.13, 0.13]) for (const [color, size] of [['#3f8cff', 1], ['#c9f6ff', 0.55]]) {
+      const length = (0.75 + 0.2 * Math.sin(time * 40 + side * 30)) * size;
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      for (const [px, py] of [[-0.5, side - 0.09 * size], [-0.5 - length, side], [-0.5, side + 0.09 * size]]) ctx.lineTo(px, py);
+      ctx.fill();
+    }
+  });
+}
+
+export function drawCuffs(ctx, { x, y }) {
+  for (const [color, width] of [['#15131a', 0.15], ['#e6ebf5', 0.075]]) {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = width;
+    for (const side of [-1, 1]) {
+      ctx.beginPath();
+      ctx.arc(x + side * 0.27, y - 0.72, 0.16, 0, TAU);
+      ctx.stroke();
+    }
+    ctx.fillStyle = color;
+    outline(ctx, [[x - 0.11, y - 0.72], [x + 0.11, y - 0.72]], width);
+  }
 }
 
 // Soft round puffs, drawn once per colour: gradients are too slow to build for every puff in every frame.

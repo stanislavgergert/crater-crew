@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { W, H, DT, POWERS, createGame, fits, snapshot, step, strikePoints } from '../src/sim.js';
+import { W, H, DT, POWERS, createGame, fits, powersOf, snapshot, step, strikePoints } from '../src/sim.js';
 import { LEVELS } from '../src/levels.js';
 import { HOOD_LEVELS } from '../src/levels-hood.js';
 import { americanVoices } from '../src/voice.js';
@@ -91,8 +91,8 @@ test('the caller is not safe from an own strike, and artillery opens crates', ()
 });
 
 test('EMP stops only the opponent, for two seconds, and they can still shoot', () => {
-  for (const mode of ['moon', 'hood']) {
-    const g = play(open, mode), [me, other] = g.tanks;
+  {
+    const g = play(), [me, other] = g.tanks;
     Object.assign(me, { x: 8.5, y: 7.5 });
     Object.assign(other, { x: 9.5, y: 7.5 });
     give(g, 'emp');
@@ -142,9 +142,10 @@ test('soak with power-ups on every real arena', () => {
           if (rnd() < 0.04) inputs[n] = { mx: rnd() * 2 - 1, my: rnd() * 2 - 1, aim: rnd() * 6, tx: rnd() * W, ty: rnd() * H };
           inputs[n].use = rnd() < 0.01;
         });
-        if (g.phase === 'play' && rnd() < 0.003) g.tanks[0].power = Object.keys(POWERS)[Math.floor(rnd() * 4)];
+        if (g.phase === 'play' && rnd() < 0.003) g.tanks[0].power = powersOf(mode)[Math.floor(rnd() * 4)];
         step(g, inputs);
         for (const e of g.events) if (e.type === 'strike') used.add(e.power);
+        for (const c of g.chasers) assert.equal(g.grid[Math.floor(c.y)][Math.floor(c.x)], '.', 'a chaser in a wall');
         assert.ok(g.drops.length <= 2);
         for (const d of g.drops) assert.equal(g.grid[Math.floor(d.y)][Math.floor(d.x)], '.');
         for (const t of g.tanks) assert.ok(fits(g.grid, t.x, t.y) && t.stun >= 0 && t.stun <= 2);
@@ -152,7 +153,91 @@ test('soak with power-ups on every real arena', () => {
       assert.ok(JSON.stringify(snapshot(g)).length < 12000);
     }
   }
-  assert.equal(used.size, 4);
+  assert.equal(used.size, 8);
+});
+
+test('each mode drops only its own four power-ups', () => {
+  for (const [mode, own] of [['moon', ['airstrike', 'gunship', 'artillery', 'emp']], ['hood', ['biker', 'nitro', 'police', 'helicopter']]]) {
+    const g = play(open, mode), seen = new Set();
+    for (let i = 0; i < 200; i++) {
+      Object.assign(g, { drops: [], dropT: 0 });
+      step(g, []);
+      seen.add(g.drops[0].power);
+    }
+    assert.deepEqual([...seen].sort(), own.sort());
+  }
+});
+
+const block = level('', '', '1', '', '', '......##########', '......##########', '......##########', '', '', '', '', '2'); // buildings in the way
+const hoodUse = (power, map = block) => {
+  const g = play(map, 'hood');
+  give(g, power);
+  return { g, events: run(g, DT, use(10, 7)) };
+};
+
+test('the biker finds the way, blows up at the opponent and can be shot', () => {
+  const { g } = hoodUse('biker');
+  assert.deepEqual(run(g, 7).filter((e) => e.type === 'death').map((e) => e.kind), ['p2']);
+
+  const early = hoodUse('biker', level('', '', '1..................2')).g;
+  const aim = Math.PI;
+  const events = run(early, 1.6, [{}, { aim, fire: true }]);
+  assert.equal(count(events, 'boom'), 1);
+  assert.ok(early.tanks[1].alive);
+});
+
+test('police handcuffs last two seconds: no driving, no shooting, no grenades', () => {
+  const { g } = hoodUse('police'), [, other] = g.tanks;
+  let ticks = 0;
+  while (!other.stun && ticks++ < 480) step(g, []);
+  assert.equal(other.stun, 2);
+  const { x, y } = other;
+  const events = run(g, 1.9, [{}, { mx: 1, my: 0, aim: 0, fire: true, mine: true, use: true }]);
+  assert.deepEqual([other.x, other.y, count(events, 'fire'), count(events, 'mine')], [x, y, 0, 0]);
+  assert.equal(g.chasers.length, 1);
+  assert.ok(count(run(g, 0.3, [{}, { mx: 1, fire: true }]), 'fire') > 0);
+  assert.ok(other.x > x && other.alive);
+  assert.equal(g.chasers.length, 0);
+});
+
+test('chasers give up after eight seconds when there is no way through', () => {
+  const cut = level('', '', '1', '', '', '######################', '', '', '', '', '', '', '2');
+  for (const power of ['biker', 'police']) {
+    const { g } = hoodUse(power, cut);
+    g.tanks[0].x = 20.5;
+    const events = run(g, 8.1);
+    assert.deepEqual([g.chasers.length, count(events, 'death'), count(events, 'cuff')], [0, 0, 0], power);
+  }
+});
+
+test('nitro is faster for three seconds only', () => {
+  const g = play(open, 'hood'), [t] = g.tanks, right = [{ mx: 1 }];
+  const travel = (s) => { const { x } = t; run(g, s, right); return t.x - x; };
+  travel(0.5);
+  const normal = travel(0.4);
+  Object.assign(t, { x: 1.5, power: 'nitro' });
+  run(g, DT, [{ mx: 1, use: true }]);
+  travel(0.6);
+  assert.ok(travel(0.4) > normal * 1.5);
+  t.x = 1.5;
+  run(g, 2.5);
+  travel(0.5);
+  assert.ok(Math.abs(travel(0.4) - normal) < 0.05);
+});
+
+test('the helicopter covers its whole circle and nothing beyond', () => {
+  const target = { x: 11, y: 7 }, hits = strikePoints('helicopter', 0, target);
+  assert.deepEqual(hits.at(-1), target);
+  for (let a = 0; a < 6.3; a += 0.1) for (let r = 0; r < 2.3; r += 0.1) {
+    const p = { x: 11 + Math.cos(a) * r, y: 7 + Math.sin(a) * r };
+    assert.ok(hits.some((h) => Math.hypot(h.x - p.x, h.y - p.y) < POWERS.helicopter.radius + 0.1), `gap at ${r}`);
+  }
+  assert.ok(hits.every((h) => Math.hypot(h.x - 11, h.y - 7) + POWERS.helicopter.radius <= 2.7 + 1e-9));
+  const g = play(open, 'hood');
+  give(g, 'helicopter');
+  assert.equal(count(run(g, 1.1, use(g.tanks[1].x, g.tanks[1].y)), 'death'), 0);
+  g.tanks[0].power = null;
+  assert.equal(count(run(g, 3), 'death'), 1);
 });
 
 test('voice lines use American voices only, the natural ones first', () => {
